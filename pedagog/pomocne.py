@@ -47,8 +47,12 @@ def split_people(text):
 
 
 def fmt_date(iso):
-    """2026-10-06 -> 06.10.2026."""
-    return datetime.strptime(iso, "%Y-%m-%d").strftime("%d.%m.%Y")
+    """2026-10-06 -> 06.10.2026. Neispravan datum (npr. iz starih podataka) vraća se nepromijenjen,
+    umjesto da sruši prozor koji ga prikazuje."""
+    try:
+        return datetime.strptime(iso, "%Y-%m-%d").strftime("%d.%m.%Y")
+    except (TypeError, ValueError):
+        return iso or ""
 
 
 def open_file(path):
@@ -56,7 +60,7 @@ def open_file(path):
     if sys.platform.startswith("win"):
         os.startfile(path)
     else:
-        subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", path])
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])  # ne čeka (ne blokira prozor)
 
 
 DANI = ("ponedjeljak", "utorak", "srijeda", "četvrtak", "petak", "subota", "nedjelja")

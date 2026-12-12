@@ -10,7 +10,7 @@ import sys
 import tkinter as tk
 from tkinter import messagebox
 
-from .config import BG, CARD, MIN_PASSWORD_LEN, SECURITY_FILE, TEXT, read_app_settings
+from .config import BG, CARD, MIN_PASSWORD_LEN, SECURITY_FILE, TEXT, int_setting, read_app_settings
 
 # Za šifriranje je potreban paket:  pip install cryptography
 try:
@@ -140,7 +140,7 @@ def show_recovery_key_dialog(parent, key):
     confirmed = tk.BooleanVar(value=False)
     done = tk.Button(
         d,
-        text="Continue",
+        text="Nastavi",
         state="disabled",
         bg="#cde9dc",
         fg=TEXT,
@@ -156,7 +156,7 @@ def show_recovery_key_dialog(parent, key):
         d.clipboard_append(key)
         copy_btn.config(text="Kopirano")
 
-    copy_btn = tk.Button(d, text="Copy", command=copy_key, bg=CARD, fg=TEXT, bd=0, padx=14, pady=6)
+    copy_btn = tk.Button(d, text="Kopiraj", command=copy_key, bg=CARD, fg=TEXT, bd=0, padx=14, pady=6)
     copy_btn.grid(row=3, column=0, columnspan=2, pady=(0, 10))
     tk.Checkbutton(
         d,
@@ -292,15 +292,16 @@ def setup_or_login(parent):
             else:
                 salt = base64.b64decode(security["salt"])
                 derived = _password_key(pw, salt)
-                if u != security.get("username"):
-                    return messagebox.showerror("Prijava", "Korisničko ime ili lozinka nisu ispravni.", parent=w)
                 expected = security.get("password_verifier", "")
-                if not secrets.compare_digest(hashlib.sha256(derived).hexdigest(), expected):
+                password_ok = secrets.compare_digest(hashlib.sha256(derived).hexdigest(), expected)
+                # Pogrešno korisničko ime broji se kao neuspjeli pokušaj, isto kao pogrešna lozinka
+                # (prije se nije brojalo, pa se blokada mogla zaobići).
+                if u != security.get("username") or not password_ok:
                     failed_attempts["count"] += 1
-                    limit = max(3, int(settings.get("failed_attempt_limit", 5)))
+                    limit = int_setting(settings, "failed_attempt_limit", 5, 3)
                     if failed_attempts["count"] >= limit:
-                        failed_attempts["blocked_until"] = time.monotonic() + max(
-                            10, int(settings.get("lockout_seconds", 30))
+                        failed_attempts["blocked_until"] = time.monotonic() + int_setting(
+                            settings, "lockout_seconds", 30, 10
                         )
                         failed_attempts["count"] = 0
                     return messagebox.showerror("Prijava", "Korisničko ime ili lozinka nisu ispravni.", parent=w)
@@ -357,7 +358,7 @@ def setup_or_login(parent):
             font=("Segoe UI", 9, "underline"),
             activebackground=BG,
         ).grid(row=button_row + 2, column=0, columnspan=2, pady=(6, 0))
-    pe.bind("<Return>", lambda e: ok())
+    w.bind("<Return>", lambda e: ok())  # Enter radi iz svakog polja, ne samo iz lozinke
     pe.focus_set()
     parent.wait_window(w)
     return result["fernet"], result["username"], result["data_key"]

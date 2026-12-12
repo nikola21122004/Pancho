@@ -7,7 +7,7 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox, ttk
 
-from .config import ACTIVITY_FILE, BG, MIN_PASSWORD_LEN, TEXT, write_app_settings
+from .config import ACTIVITY_FILE, BG, MIN_PASSWORD_LEN, TEXT, int_setting, write_app_settings
 from .sigurnost import (
     _read_security,
     _write_security,
@@ -62,8 +62,11 @@ class SesijaMixin:
         try:
             with open(ACTIVITY_FILE, encoding="utf-8") as f:
                 events = json.load(f)
+            if not isinstance(events, list):
+                events = []
             for e in reversed(events[-1000:]):
-                tree.insert("", "end", values=(e.get("time", ""), e.get("user", ""), e.get("action", "")))
+                if isinstance(e, dict):
+                    tree.insert("", "end", values=(e.get("time", ""), e.get("user", ""), e.get("action", "")))
         except (OSError, ValueError):
             pass
 
@@ -78,7 +81,7 @@ class SesijaMixin:
     def _security_tick(self):
         if not self.winfo_exists():
             return
-        timeout = max(1, int(self.settings.get("idle_lock_minutes", 10))) * 60
+        timeout = int_setting(self.settings, "idle_lock_minutes", 10, 1) * 60
         if datetime.now().timestamp() - self._last_activity >= timeout:
             self.lock_now()
         else:

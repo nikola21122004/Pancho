@@ -181,7 +181,8 @@ class VrticWindow(tk.Toplevel):
             self.obj_tree.selection_set(str(self.obj_id))
         else:
             self.obj_id = None
-            self.refresh_groups()
+        # uvijek: npr. nakon preimenovanja objekta naslov "Skupine – …" inače ostaje sa starim nazivom
+        self.refresh_groups()
 
     def on_objekt(self):
         i = self._sel(self.obj_tree)
@@ -393,19 +394,18 @@ class VrticWindow(tk.Toplevel):
                 except ValueError:
                     return messagebox.showerror("Vrtić", "Datum rođenja upišite kao GGGG-MM-DD.", parent=d)
             new_grp = next((g["id"] for g in groups if labels[g["id"]] == v["grupa"].get()), self.grp_id)
-            if (
-                did
-                and new_grp != cur.get("skupina_id")
-                and db.has_asistent(did)
-                and not messagebox.askyesno(
-                    "Prebacivanje",
-                    "Dijete ima asistenta uz sebe u staroj skupini. Prebacivanjem se ta " "dodjela uklanja. Nastaviti?",
-                    parent=d,
-                )
-            ):
-                return
+            if did and db.has_asistent(did):
+                if new_grp != cur.get("skupina_id"):
+                    pitanje = "Dijete ima asistenta uz sebe u staroj skupini. Prebacivanjem se ta dodjela uklanja."
+                elif not v["rjesenje"].get():
+                    pitanje = "Dijete ima asistenta uz sebe. Bez rješenja se ta dodjela uklanja."
+                else:
+                    pitanje = None
+                if pitanje and not messagebox.askyesno("Asistent uz dijete", pitanje + " Nastaviti?", parent=d):
+                    return
             try:
-                saved = db.save_dijete(
+                # dijete i skrbnik spremaju se zajedno (jedna transakcija)
+                db.save_dijete(
                     {
                         "ime": ime,
                         "prezime": prezime,
@@ -416,14 +416,13 @@ class VrticWindow(tk.Toplevel):
                         "skrbnistvo": _key_of(SKRBNISTVO, v["skrbnistvo"].get(), "oba_roditelja"),
                     },
                     did,
-                )
-                db.set_primarni_skrbnik(
-                    saved,
-                    v["s_ime"].get().strip(),
-                    v["s_prezime"].get().strip(),
-                    v["s_tel"].get().strip(),
-                    v["s_mail"].get().strip(),
-                    _key_of(SRODSTVO, v["s_srodstvo"].get(), "majka"),
+                    skrbnik={
+                        "ime": v["s_ime"].get().strip(),
+                        "prezime": v["s_prezime"].get().strip(),
+                        "telefon": v["s_tel"].get().strip(),
+                        "email": v["s_mail"].get().strip(),
+                        "srodstvo": _key_of(SRODSTVO, v["s_srodstvo"].get(), "majka"),
+                    },
                 )
             except sqlite3.Error as exc:
                 return messagebox.showerror("Vrtić", _db_error_text(exc), parent=d)
@@ -626,7 +625,10 @@ class VrticWindow(tk.Toplevel):
             a, b = ime.get().strip(), prezime.get().strip()
             if not a or not b:
                 return messagebox.showerror("Vrtić", "Upišite ime i prezime.", parent=d)
-            self.app.db.save_clan_tima(a, b, _key_of(ULOGE_TIMA, role.get(), "mentorica"), cid)
+            try:
+                self.app.db.save_clan_tima(a, b, _key_of(ULOGE_TIMA, role.get(), "mentorica"), cid)
+            except sqlite3.Error as exc:
+                return messagebox.showerror("Vrtić", _db_error_text(exc), parent=d)
             if self._commit(d):
                 self.refresh_team()
                 d.destroy()

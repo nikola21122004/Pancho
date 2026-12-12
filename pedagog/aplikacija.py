@@ -80,6 +80,18 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
         self.setup_shortcuts()  # poveži prečaci na tastaturi
         self.deiconify()
 
+    # Neuhvaćena greška u nekoj radnji (npr. disk je pun pa spremanje ne uspije): prikaži je korisnici.
+    # Bez ovoga Tkinter grešku samo ispiše u konzolu, a korisnica misli da je sve spremljeno.
+    def report_callback_exception(self, exc, val, tb):
+        import traceback
+
+        traceback.print_exception(exc, val, tb)
+        try:
+            self.log_activity(f"Greška: {exc.__name__}")
+            messagebox.showerror("Greška", f"Radnja nije uspjela.\n\n{val}", parent=self)
+        except Exception:
+            pass
+
     # Boje i izgled tablice (naslovi stupac, označeni red).
     def style_setup(self):
         s = ttk.Style(self)
@@ -342,7 +354,7 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
         day = self.cur.isoformat()
         entries = [e for e in self.db.entries() if e["date"] == day]
         if not entries:
-            return messagebox.showinfo("Nema što izvesti", f"Nema unosa za {day}.")
+            return messagebox.showinfo("Nema što izvesti", f"Nema unosa za {day}.", parent=self)
         path = filedialog.asksaveasfilename(
             defaultextension=".pdf",
             filetypes=[("PDF", "*.pdf")],
@@ -360,9 +372,16 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
         if messagebox.askyesno("Spremljeno", "Izvješće je spremljeno. Otvoriti ga sada?"):
             open_file(path)
 
-    # Pomjera prikaz naprijed/nazad (za 1 dan, 7 dana ili 30 dana, zavisno od prikaza).
+    # Pomjera prikaz naprijed/nazad (za 1 dan, 7 dana ili 1 mjesec, zavisno od prikaza).
     def move(self, n):
-        step = {"Dan": 1, "Tjedan": 7, "Mjesec": 30, "Sve": 1}[self.view.get()]
+        if self.view.get() == "Mjesec":
+            # Pravi kalendarski mjesec: +30 dana od 31.1. skače na 2.3. i preskoči veljaču.
+            m = self.cur.year * 12 + self.cur.month - 1 + n
+            year, month = divmod(m, 12)
+            month += 1
+            days_in_month = (date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1)).day
+            return self.goto(date(year, month, min(self.cur.day, days_in_month)))
+        step = {"Dan": 1, "Tjedan": 7, "Sve": 1}[self.view.get()]
         self.goto(self.cur + timedelta(days=n * step))
 
     # Prelazi na odabrani datum i osvježava listu.
@@ -383,9 +402,10 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
                 self.goto(datetime.strptime(v.get(), "%Y-%m-%d").date())
                 w.destroy()
             except ValueError:
-                messagebox.showerror("Pogreška", "Datum upišite kao GGGG-MM-DD.")
+                messagebox.showerror("Pogreška", "Datum upišite kao GGGG-MM-DD.", parent=w)
 
-        self.btn(w, "Go", ok, "#cde9dc")
+        self.btn(w, "Idi", ok, "#cde9dc")
+        w.bind("<Return>", lambda e: ok())
 
     # Spada li datum u trenutni prikaz (Dan / Tjedan / Mjesec / Sve)?
     def in_range(self, d):
@@ -418,13 +438,10 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
                 continue
             if not self.in_range(d):
                 continue
-            if (
-                q
-                and q
-                not in (
-                    e["title"] + e["type"] + e.get("notes", "") + e.get("person", "") + " " + status_text(e)
-                ).lower()
-            ):
+            # Polja se spajaju s razmakom, inače bi se našao i tekst nastao spajanjem kraja jednog
+            # i početka drugog polja.
+            hay = " ".join((e["title"], e["type"], e.get("notes", ""), e.get("person", ""), status_text(e)))
+            if q and q not in hay.lower():
                 continue
             color = types.get(e["type"], "#ffffff")
             self.tree.insert(

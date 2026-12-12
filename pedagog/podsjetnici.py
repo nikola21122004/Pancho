@@ -195,10 +195,17 @@ class PodsjetniciMixin:
         if self.locked:  # dok je zaključano ništa ne iskače; stiglo bi se nakon prijave
             self.after(20000, self.check_reminders)
             return
-        now = datetime.now().strftime("%Y-%m-%d %H:%M")
+        now = datetime.now()
         shown = 0
         for r in self.db.reminders():
-            if not r.get("fired") and not r.get("done") and f'{r["date"]} {r["time"]}' <= now:
+            if r.get("fired") or r.get("done"):
+                continue
+            # Uspoređuje se pravo vrijeme, ne tekst: "9:00" iz starih podataka bi kao tekst bio "kasniji" od "10:00".
+            try:
+                when = datetime.strptime(f'{r["date"]} {r["time"]}'.strip(), "%Y-%m-%d %H:%M")
+            except ValueError:
+                continue
+            if when <= now:
                 self.db.update_reminder(r["id"], fired=True)
                 self.show_reminder(r, shown)
                 shown += 1

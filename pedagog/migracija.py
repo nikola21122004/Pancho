@@ -95,7 +95,12 @@ def otvori_dnevnik(fernet):
             with open(STARI_JSON, "rb") as f:
                 return dnevnik_iz_jsona(f.read())
         except Exception:
-            pass
+            # Datoteka se ne može pročitati: sklanja se pod drugim imenom, da je ukloni_stare_fajlove()
+            # ne izbriše pri prvom spremanju (prije se brisala, a s njom i svi stari podaci).
+            try:
+                os.replace(STARI_JSON, STARI_JSON + ".neucitan.bak")
+            except OSError:
+                pass
     return Store.nova()
 
 

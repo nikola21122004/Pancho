@@ -636,7 +636,17 @@ class Store:
         r = self.conn.execute("SELECT * FROM dijete WHERE id=?", (did,)).fetchone()
         return dict(r) if r else {}
 
-    def save_dijete(self, d, did=None):
+    def save_dijete(self, d, did=None, skrbnik=None):
+        """Sprema dijete i (ako je zadan rječnik `skrbnik`) njegovog primarnog skrbnika u JEDNOJ transakciji:
+        ako išta ne uspije, ne sprema se ništa (prije je dijete ostajalo spremljeno, a ponovni klik
+        na Spremi pravio je duplikat)."""
+        with self.conn:
+            did = self._save_dijete(d, did)
+            if skrbnik is not None:
+                self._set_primarni_skrbnik(did, **skrbnik)
+        return did
+
+    def _save_dijete(self, d, did=None):
         vals = (
             d["ime"],
             d["prezime"],
@@ -646,24 +656,24 @@ class Store:
             1 if d.get("roditelji_rastavljeni") else 0,
             d.get("skrbnistvo") or "oba_roditelja",
         )
-        with self.conn:
-            if did is None:
-                return self.conn.execute(
-                    "INSERT INTO dijete(ime,prezime,datum_rodjenja,skupina_id,ima_rjesenje,"
-                    "roditelji_rastavljeni,skrbnistvo) VALUES (?,?,?,?,?,?,?)",
-                    vals,
-                ).lastrowid
-            prev = self.conn.execute("SELECT skupina_id FROM dijete WHERE id=?", (did,)).fetchone()
-            if prev and prev["skupina_id"] != d["skupina_id"]:
-                # asistent uz dijete je vezan za skupinu: prebacivanjem djeteta dodjela se uklanja
-                self.conn.execute("DELETE FROM zaposlenje WHERE dijete_id=?", (did,))
-                self._cleanup()
-            self.conn.execute(
-                "UPDATE dijete SET ime=?,prezime=?,datum_rodjenja=?,skupina_id=?,ima_rjesenje=?,"
-                "roditelji_rastavljeni=?,skrbnistvo=? WHERE id=?",
-                vals + (did,),
-            )
-            return did
+        if did is None:
+            return self.conn.execute(
+                "INSERT INTO dijete(ime,prezime,datum_rodjenja,skupina_id,ima_rjesenje,"
+                "roditelji_rastavljeni,skrbnistvo) VALUES (?,?,?,?,?,?,?)",
+                vals,
+            ).lastrowid
+        prev = self.conn.execute("SELECT skupina_id FROM dijete WHERE id=?", (did,)).fetchone()
+        # Asistent uz dijete vezan je za skupinu i za rješenje: ako se dijete prebaci u drugu skupinu
+        # ili mu se skine rješenje, dodjela se uklanja (inače bi ostao asistent uz dijete bez rješenja).
+        if prev and (prev["skupina_id"] != d["skupina_id"] or not vals[4]):
+            self.conn.execute("DELETE FROM zaposlenje WHERE dijete_id=?", (did,))
+            self._cleanup()
+        self.conn.execute(
+            "UPDATE dijete SET ime=?,prezime=?,datum_rodjenja=?,skupina_id=?,ima_rjesenje=?,"
+            "roditelji_rastavljeni=?,skrbnistvo=? WHERE id=?",
+            vals + (did,),
+        )
+        return did
 
     def delete_dijete(self, did):
         with self.conn:
@@ -681,29 +691,32 @@ class Store:
 
     def set_primarni_skrbnik(self, did, ime, prezime, telefon="", email="", srodstvo="majka"):
         with self.conn:
-            cur = self.primarni_skrbnik(did)
-            if not ime and not prezime:
-                if cur:
-                    self.conn.execute("DELETE FROM dijete_skrbnik WHERE dijete_id=? AND skrbnik_id=?", (did, cur["id"]))
-                    self._cleanup()
-                return
+            self._set_primarni_skrbnik(did, ime, prezime, telefon, email, srodstvo)
+
+    def _set_primarni_skrbnik(self, did, ime, prezime, telefon="", email="", srodstvo="majka"):
+        cur = self.primarni_skrbnik(did)
+        if not ime and not prezime:
             if cur:
-                self.conn.execute(
-                    "UPDATE skrbnik SET ime=?,prezime=?,telefon=?,email=? WHERE id=?",
-                    (ime, prezime, telefon, email, cur["id"]),
-                )
-                self.conn.execute(
-                    "UPDATE dijete_skrbnik SET srodstvo=? WHERE dijete_id=? AND skrbnik_id=?",
-                    (srodstvo, did, cur["id"]),
-                )
-            else:
-                kid = self.conn.execute(
-                    "INSERT INTO skrbnik(ime,prezime,telefon,email) VALUES (?,?,?,?)", (ime, prezime, telefon, email)
-                ).lastrowid
-                self.conn.execute(
-                    "INSERT INTO dijete_skrbnik(dijete_id,skrbnik_id,srodstvo,primarni) " "VALUES (?,?,?,1)",
-                    (did, kid, srodstvo),
-                )
+                self.conn.execute("DELETE FROM dijete_skrbnik WHERE dijete_id=? AND skrbnik_id=?", (did, cur["id"]))
+                self._cleanup()
+            return
+        if cur:
+            self.conn.execute(
+                "UPDATE skrbnik SET ime=?,prezime=?,telefon=?,email=? WHERE id=?",
+                (ime, prezime, telefon, email, cur["id"]),
+            )
+            self.conn.execute(
+                "UPDATE dijete_skrbnik SET srodstvo=? WHERE dijete_id=? AND skrbnik_id=?",
+                (srodstvo, did, cur["id"]),
+            )
+        else:
+            kid = self.conn.execute(
+                "INSERT INTO skrbnik(ime,prezime,telefon,email) VALUES (?,?,?,?)", (ime, prezime, telefon, email)
+            ).lastrowid
+            self.conn.execute(
+                "INSERT INTO dijete_skrbnik(dijete_id,skrbnik_id,srodstvo,primarni) VALUES (?,?,?,1)",
+                (did, kid, srodstvo),
+            )
 
     # ------------------------------------------------------------------
     # VRTIĆ: odgojitelji i asistenti

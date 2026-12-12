@@ -103,6 +103,16 @@ def read_app_settings():
     return settings
 
 
+def int_setting(settings, key, default, minimum):
+    """Cijeli broj iz postavki. Neispravna vrijednost (npr. ručno izmijenjena datoteka) daje zadanu,
+    umjesto da sruši provjeru (npr. automatsko zaključavanje bi prestalo raditi)."""
+    try:
+        value = int(settings.get(key, default))
+    except (TypeError, ValueError):
+        value = default
+    return max(minimum, value)
+
+
 def write_app_settings(settings):
     tmp = SETTINGS_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:

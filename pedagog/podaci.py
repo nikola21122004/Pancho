@@ -7,7 +7,7 @@ from datetime import datetime
 from tkinter import filedialog, messagebox
 
 from .baza import Store
-from .config import AUTO_BACKUP_DIR, DB_FILE, LAWS_FILE, SECURITY_FILE, TRASH_DAYS
+from .config import AUTO_BACKUP_DIR, DB_FILE, LAWS_FILE, SECURITY_FILE, TRASH_DAYS, int_setting
 from .migracija import otvori_dnevnik, ukloni_stare_fajlove
 
 
@@ -32,7 +32,7 @@ class PodaciMixin:
         if not self.settings.get("auto_backup", True):
             return
         now = time.time()
-        interval = max(5, int(self.settings.get("backup_interval_minutes", 60))) * 60
+        interval = int_setting(self.settings, "backup_interval_minutes", 60, 5) * 60
         if now - self._last_auto_backup < interval:
             return
         try:
@@ -41,17 +41,18 @@ class PodaciMixin:
             for path in (DB_FILE, SECURITY_FILE, LAWS_FILE):
                 if os.path.isfile(path):
                     shutil.copy2(path, os.path.join(AUTO_BACKUP_DIR, stamp + "_" + os.path.basename(path)))
-            # Čuvaj posljednjih 30 kopija po vrsti; sigurnosne datoteke se kopiraju zajedno po vremenskoj oznaci.
-            files = sorted(
-                (os.path.join(AUTO_BACKUP_DIR, x) for x in os.listdir(AUTO_BACKUP_DIR)),
-                key=os.path.getmtime,
-                reverse=True,
-            )
-            for old in files[90:]:
-                try:
-                    os.remove(old)
-                except OSError:
-                    pass
+            # Čuva posljednjih 30 kopija. Datoteke iste kopije dijele vremensku oznaku na početku imena
+            # (GGGGMMDD_HHMMSS_), pa se brišu zajedno. Ne sortira se po vremenu izmjene: copy2 zadržava
+            # vrijeme izvorne datoteke, pa bi se kopije sigurnosne datoteke (bez koje se dnevnik ne može
+            # otvoriti) brisale prve.
+            stamps = sorted({x[:15] for x in os.listdir(AUTO_BACKUP_DIR) if len(x) > 16 and x[15] == "_"})
+            for old_stamp in stamps[:-30]:
+                for x in os.listdir(AUTO_BACKUP_DIR):
+                    if x.startswith(old_stamp + "_"):
+                        try:
+                            os.remove(os.path.join(AUTO_BACKUP_DIR, x))
+                        except OSError:
+                            pass
             self._last_auto_backup = now
         except OSError:
             self.log_activity("Automatska sigurnosna kopija nije uspjela")
@@ -133,14 +134,17 @@ class PodaciMixin:
             return
         stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         backup_dir = os.path.join(folder, f"Pedagog_Asistent_backup_{stamp}")
-        os.makedirs(backup_dir, exist_ok=True)
-
         copied = []
-        # Backup dnevnika ostaje šifriran; bez sigurnosnog ključa ne može se pročitati.
-        for path in (DB_FILE, SECURITY_FILE, LAWS_FILE):
-            if os.path.exists(path):
-                shutil.copy2(path, os.path.join(backup_dir, os.path.basename(path)))
-                copied.append(os.path.basename(path))
+        try:
+            self.save()  # u kopiju ide najnovije stanje
+            os.makedirs(backup_dir, exist_ok=True)
+            # Backup dnevnika ostaje šifriran; bez sigurnosnog ključa ne može se pročitati.
+            for path in (DB_FILE, SECURITY_FILE, LAWS_FILE):
+                if os.path.exists(path):
+                    shutil.copy2(path, os.path.join(backup_dir, os.path.basename(path)))
+                    copied.append(os.path.basename(path))
+        except OSError as exc:
+            return messagebox.showerror("Sigurnosna kopija", f"Kopiju nije moguće izraditi.\n\n{exc}", parent=self)
 
         if copied:
             messagebox.showinfo(

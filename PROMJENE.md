@@ -1,0 +1,53 @@
+# Pregled koda i ispravke (12. 12. 2026.)
+
+Polazna verzija komitana je prije bilo kakve izmjene (commit `7600de9`, „Početna verzija prije pregleda koda“).
+Svih 17 modula pročitano je red po red. Ispod je svaka promjena: gdje, što je bilo krivo i što je napravljeno.
+
+## Ozbiljni bagovi (gubitak podataka ili sigurnost)
+
+| # | Datoteka | Problem | Ispravka |
+|---|---|---|---|
+| 1 | `migracija.py` – `otvori_dnevnik` | Ako stari nešifrirani `school_log.json` nije bio čitljiv, greška se tiho progutala i krenulo se s praznim dnevnikom; pri prvom spremanju `ukloni_stare_fajlove()` je taj JSON **obrisala**, a s njim i sve stare podatke. | Nečitljiva datoteka preimenuje se u `school_log.json.neucitan.bak` i ostaje sačuvana. |
+| 2 | `podaci.py` – `_maybe_auto_backup` | Stare kopije brisale su se po vremenu izmjene, ali `shutil.copy2` čuva vrijeme izvorne datoteke. Kopije sigurnosne datoteke i zakona (koje se rijetko mijenjaju) zato su izgledale najstarije i brisale se prve, pa su nakon nekog vremena ostajale kopije dnevnika bez sigurnosne datoteke. | Kopije se grupiraju po vremenskoj oznaci u imenu (`GGGGMMDD_HHMMSS_`); čuva se zadnjih 30 kompletnih kopija. |
+| 3 | `sigurnost.py` – `setup_or_login` | Pogrešno korisničko ime nije se brojalo u neuspjele pokušaje, pa se blokada nakon N pokušaja mogla zaobići. | Pogrešno ime i pogrešna lozinka broje se jednako. |
+| 4 | `config.py`, `sesija.py`, `sigurnost.py`, `podaci.py` | `int(settings[...])`: ako je u datoteci postavki neispravna vrijednost, `_security_tick` bi pao i **automatsko zaključavanje bi prestalo raditi** bez ikakve poruke; isto bi srušilo prijavu i automatske kopije. | Nova funkcija `int_setting()` vraća zadanu vrijednost kad je postavka neispravna. |
+| 5 | `baza.py` + `vrtic.py` – spremanje djeteta | Dijete i primarni skrbnik spremali su se u dvije odvojene transakcije. Ako bi skrbnik pao, dijete je ostajalo spremljeno, a ponovni klik na „Spremi“ pravio je **duplikat** djeteta. | `Store.save_dijete(..., skrbnik=...)` sprema oboje u jednoj transakciji: ili sve, ili ništa. |
+| 6 | `baza.py` + `vrtic.py` – rješenje | Kad bi se djetetu skinula kvačica „ima rješenje“, asistent uz dijete ostajao je dodijeljen (stanje koje okidač u bazi inače zabranjuje). | Dodjela se uklanja, a korisnica prije toga dobiva pitanje za potvrdu. |
+| 7 | `zakoni.py` – `save` | Datoteka se pisala izravno; prekid usred upisa ostavljao je oštećen JSON, koji se zatim učitavao kao prazna lista i sljedeće spremanje bi obrisalo sve zakone. Greška pri pisanju nije se prikazivala. | Atomski upis (`.tmp` + `os.replace`) i poruka o grešci. |
+| 8 | `aplikacija.py` | Neuhvaćena greška u bilo kojoj radnji (npr. pun disk pri spremanju) samo se ispisivala u konzolu, pa je korisnica mislila da je sve spremljeno. | `App.report_callback_exception` prikazuje poruku i bilježi grešku u evidenciju aktivnosti. |
+
+## Funkcionalni bagovi
+
+| # | Datoteka | Problem | Ispravka |
+|---|---|---|---|
+| 9 | `aplikacija.py` – `move` | U prikazu „Mjesec“ strelice su pomicale za 30 dana: s 31. 1. išlo se na 2. 3., pa se veljača preskakala. | Pomak za pravi kalendarski mjesec (31. 1. → 28. 2.). |
+| 10 | `aplikacija.py` – `refresh` | Pretraga je polja spajala bez razmaka, pa su se nalazili lažni pogoci preko granice dvaju polja. | Polja se spajaju s razmakom. |
+| 11 | `podsjetnici.py` – `check_reminders` | Vrijeme se uspoređivalo kao tekst; „9:00“ iz starih podataka bilo je „kasnije“ od „10:00“. | Uspoređuje se pravo vrijeme (`datetime`); neispravni zapisi se preskaču. |
+| 12 | `pomocne.py` – `fmt_date` | Neispravan datum (npr. prazan podsjetnik iz starog JSON-a) rušio je prozor podsjetnika, koša i izvješća. | Vraća se izvorni tekst umjesto greške. |
+| 13 | `vrtic.py` – `refresh_objekti` | Nakon preimenovanja objekta naslov „Skupine – …“ ostajao je sa starim nazivom. | Skupine se uvijek osvježe. |
+| 14 | `vrtic.py` – `team_dialog` | Greška baze pri spremanju člana stručnog tima nije bila uhvaćena. | Prikazuje se razumljiva poruka. |
+| 15 | `unos.py` – `status_dialog` | Zatvaranje prozora „Novi status“ na X nije vraćalo modalnost prozoru za unos. | `WM_DELETE_WINDOW` poziva isto zatvaranje kao gumb. |
+| 16 | `zakoni.py` – `load_laws` | Neispravan sadržaj datoteke (npr. nije lista) rušio je prozor. | Učitavaju se samo ispravni zapisi. |
+| 17 | `sesija.py` – `show_activity` | Isto za datoteku evidencije aktivnosti. | Provjera tipa. |
+| 18 | `podaci.py` – `backup_data` | Greška pri izradi mape ili kopiranju nije bila uhvaćena; kopija nije uključivala nespremljeno stanje. | Prvo se spremi, greške se prikazuju. |
+
+## Sitnice
+
+- `pomocne.open_file`: `subprocess.Popen` umjesto `run` (ne blokira prozor dok se PDF otvara).
+- `izvjestaji.entry_meta`: ne ispisuje prazno „Tip: “.
+- `unos.py`, `aplikacija.py`: poruke o greškama vezane uz svoj prozor (`parent=`), na macOS-u inače mogu završiti iza modalnog prozora.
+- `sigurnost.py`: gumbi „Continue“/„Copy“ prevedeni u „Nastavi“/„Kopiraj“; Enter radi iz svakog polja prijave.
+- `aplikacija.pick_date`: gumb „Go“ → „Idi“, Enter potvrđuje.
+
+## Pregledano, nije mijenjano
+
+- `sesija.lock_now`: na prvi pogled izgledalo je da se `winfo_exists()` zove nakon `destroy()`, ali `return` unutar `try` taj red preskače, pa je kod ispravan.
+- Brojač neuspjelih prijava živi samo dok je prozor prijave otvoren (ponovno pokretanje ga poništava). To je ograničenje dizajna; trajni brojač tražio bi spremanje na disk.
+- Zakoni se čuvaju nešifrirani. To je namjerno, jer su to javni dokumenti.
+- `Store.update_reminder` bez polja dao bi neispravan SQL, ali se nikad ne poziva bez polja.
+
+## Provjera
+
+- `python -m py_compile` za sve module: prolazi.
+- Izolirani test (s `HOME` u privremenoj mapi, bez diranja stvarnih podataka): šifrirano spremanje i učitavanje, atomsko spremanje djeteta i skrbnika, uklanjanje asistenta bez rješenja, migracija ispravnog i neispravnog JSON-a, brisanje starih automatskih kopija (svaka od 30 preostalih ima sigurnosnu datoteku) i mjesečna navigacija. Sve prolazi.
+- Sučelje (Tkinter prozori) nije automatski testirano. Preporuka: jednom ručno proći prijavu, unos, Vrtić i podsjetnike.

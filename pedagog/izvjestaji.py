@@ -29,7 +29,8 @@ def entry_meta(e):
         bits.append("Razred: " + e["grade"])
     if e.get("section"):
         bits.append("Odjeljenje: " + e["section"])
-    bits.append("Tip: " + e["type"])
+    if e.get("type"):
+        bits.append("Tip: " + e["type"])
     return " · ".join(bits)
 
 

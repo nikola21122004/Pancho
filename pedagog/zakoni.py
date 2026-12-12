@@ -63,9 +63,13 @@ def extract_text(path):
 def load_laws():
     try:
         with open(LAWS_FILE, encoding="utf-8") as f:
-            return json.load(f)
+            docs = json.load(f)
     except Exception:
         return []
+    # samo ispravni zapisi; neispravna datoteka bi inače srušila prozor pri prikazu liste
+    if not isinstance(docs, list):
+        return []
+    return [d for d in docs if isinstance(d, dict) and isinstance(d.get("name"), str) and isinstance(d.get("text"), str)]
 
 
 # Prozor za učitavanje zakona/pravilnika (PDF, DOCX, TXT) i pretragu teksta u njima.
@@ -86,9 +90,15 @@ class LawsWindow(tk.Toplevel):
         self.refresh_docs()
 
     # Čuva tekst svih dokumenata u pedagog_asistent_laws.json.
+    # Upis ide preko privremene datoteke: ako se program prekine usred upisa, stara datoteka ostaje cijela.
     def save(self):
-        with open(LAWS_FILE, "w", encoding="utf-8") as f:
-            json.dump(self.docs, f, ensure_ascii=False)
+        tmp = LAWS_FILE + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.docs, f, ensure_ascii=False)
+            os.replace(tmp, LAWS_FILE)
+        except OSError as exc:
+            messagebox.showerror("Zakoni i pravilnici", f"Promjene nije moguće spremiti.\n\n{exc}", parent=self)
 
     # Gradi izgled: gore pretraga, lijevo lista dokumenata, desno rezultati i tekst.
     def build(self):

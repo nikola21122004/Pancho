@@ -256,9 +256,9 @@ class UnosMixin:
                 d = datetime.strptime(v["date"].get(), "%Y-%m-%d").date()
                 datetime.strptime(v["time"].get(), "%H:%M")
             except ValueError:
-                return messagebox.showerror("Pogreška", "Datum upišite kao GGGG-MM-DD, a vrijeme kao HH:MM.")
+                return messagebox.showerror("Pogreška", "Datum upišite kao GGGG-MM-DD, a vrijeme kao HH:MM.", parent=w)
             if not v["title"].get().strip():
-                return messagebox.showerror("Pogreška", "Upišite što ste radili.")
+                return messagebox.showerror("Pogreška", "Upišite što ste radili.", parent=w)
             new = {k: x.get().strip() for k, x in v.items()}
             new["notes"] = notes.get("1.0", "end").strip()
             new["person"] = ", ".join(split_people(new["person"]))  # uredno: "Ime, Ime"
@@ -301,8 +301,11 @@ class UnosMixin:
         # Zatvara mali prozor i vraća fokus na prozor za unos
         def close():
             w.destroy()
-            if parent is not None:
+            if parent is not None and parent.winfo_exists():
                 parent.grab_set()
+
+        # i zatvaranje na X mora vratiti fokus (grab) prozoru za unos, inače on prestaje biti modalan
+        w.protocol("WM_DELETE_WINDOW", close)
 
         # Dodaje novi status i čuva ga
         def ok():
