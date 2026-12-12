@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+# podaci aplikacije (licni podaci) se ne komituju
+*.db
+*.sqlite
+*.sqlite3
+*.enc
+*.key
