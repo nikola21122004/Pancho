@@ -4,6 +4,7 @@ Zahtijeva Python 3.11+ (sqlite3 serialize / deserialize)."""
 
 import os
 import sqlite3
+from collections import Counter
 from datetime import date, datetime, timedelta
 
 from .config import DEFAULT_STATUSES, DEFAULT_TYPES
@@ -639,6 +640,41 @@ class Store:
         for k in ("title", "date", "time"):
             d[k] = d[k] or ""
         self._save_row("unos", ENTRY_MAP, d, None, {"obrisano_u": obrisano_u})
+
+    def nove_stavke(self, druga):
+        """Unosi, podsjetnici i kontakti iz baze `druga` kojih ovdje još nema: {tablica: [red, ...]}.
+        Uspoređuje se sadržaj, a ne oznaka izbrisano / prikazano, pa se ni stavka iz koša ne uvozi ponovno."""
+        out = {}
+        for tablica, mapa in (("unos", ENTRY_MAP), ("podsjetnik", REMINDER_MAP), ("kontakt", CONTACT_MAP)):
+            stupci = [s for _k, s in mapa]
+            postoji = Counter(tuple(r[s] for s in stupci) for r in self.conn.execute(f"SELECT * FROM {tablica}"))
+            out[tablica] = []
+            for r in druga.conn.execute(f"SELECT * FROM {tablica} ORDER BY id"):
+                kljuc = tuple(r[s] for s in stupci)
+                if postoji[kljuc]:
+                    postoji[kljuc] -= 1
+                else:
+                    out[tablica].append({s: r[s] for s in r.keys() if s != "id"})
+        return out
+
+    def dodaj_iz(self, druga):
+        """Dodaje ono čega nema iz baze `druga` (sve ili ništa). Postojeći podaci i boje tipova se ne mijenjaju."""
+        stavke = self.nove_stavke(druga)
+        with self.conn:
+            for tablica in ("tip", "status"):
+                for r in druga.conn.execute(f"SELECT * FROM {tablica} ORDER BY id"):
+                    stupci = [s for s in r.keys() if s != "id"]
+                    self.conn.execute(
+                        f"INSERT OR IGNORE INTO {tablica}({','.join(stupci)}) VALUES ({','.join('?' * len(stupci))})",
+                        [r[s] for s in stupci],
+                    )
+            for tablica, redovi in stavke.items():
+                for red in redovi:
+                    self.conn.execute(
+                        f"INSERT INTO {tablica}({','.join(red)}) VALUES ({','.join('?' * len(red))})",
+                        list(red.values()),
+                    )
+        return stavke
 
     def entries(self):
         rows = self.conn.execute("SELECT * FROM unos WHERE obrisano_u IS NULL ORDER BY datum, vrijeme, id")
