@@ -10,7 +10,7 @@ from .config import BG, CARD, EXTRA_SHORTCUTS, SEL, SHORTCUTS, TEXT, read_app_se
 from .izvjestaji import PersonReportWindow, build_pdf, day_report_data, status_text
 from .kanta import TrashWindow
 from .kontakti import ContactsWindow
-from .migracija import premjesti_iz_korisnickog_foldera
+from .migracija import preuzmi_iz_korisnickog_foldera
 from .podaci import PodaciMixin
 from .podsjetnici import PodsjetniciMixin
 from .pomocne import hr_datum, open_file
@@ -169,6 +169,7 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
         menu.add_command(label="Vraćanje iz kopije", command=self.restore_data)
         menu.add_command(label="Evidencija aktivnosti", command=self.show_activity)
         menu.add_command(label="Izvoz / uvoz", command=self.import_export_data)
+        menu.add_command(label="Uvoz starog dnevnika (JSON)", command=self.import_json)
         menu.add_separator()
         menu.add_command(label="Promjena lozinke", command=self.change_password)
         menu.add_command(label="Novi ključ za oporavak", command=self.new_recovery_key)
@@ -500,5 +501,5 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
 
 def pokreni():
     """Pokretanje aplikacije."""
-    premjesti_iz_korisnickog_foldera()  # jednokratno: podaci iz starog mjesta u folder aplikacije
+    preuzmi_iz_korisnickog_foldera()  # jednokratno: podaci iz starog mjesta u folder aplikacije
     App().mainloop()

@@ -34,6 +34,7 @@ Pri prvom pokretanju izrađuje se račun (korisničko ime + lozinka od najmanje 
 | Zakoni i pravilnici | Uvoz PDF/DOCX/TXT i pretraga bez obzira na kvačice (č = c) |
 | Sigurnost | Zaključavanje nakon neaktivnosti, blokada nakon neuspjelih prijava, promjena lozinke, ključ za oporavak |
 | Kopije | Automatska kopija (zadano svakih 60 min, čuva se zadnjih 30), ručna kopija, vraćanje, izvoz/uvoz |
+| Uvoz starog dnevnika | Ostalo → Uvoz starog dnevnika (JSON): dodaje unose iz `school_log.json` starije verzije, postojeće ne dira |
 
 Prečaci: `F1` u aplikaciji prikazuje sve (npr. `Ctrl/Cmd+N` novi unos, `Ctrl/Cmd+S` PDF izvješće).
 
@@ -182,3 +183,4 @@ testovi/
 - Nema vanjskih ovisnosti osim gore navedenih; sučelje je Tkinter.
 - Popis pregledanih i ispravljenih bagova: [PROMJENE.md](PROMJENE.md).
 - Podaci (`*.pedb`, ključevi) su u `.gitignore` i nikad se ne komitiraju.
+# Pancho

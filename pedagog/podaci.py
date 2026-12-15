@@ -8,7 +8,7 @@ from tkinter import filedialog, messagebox
 
 from .baza import Store
 from .config import AUTO_BACKUP_DIR, DB_FILE, LAWS_FILE, SECURITY_FILE, TRASH_DAYS, int_setting
-from .migracija import otvori_dnevnik, ukloni_stare_fajlove
+from .migracija import otvori_dnevnik, ucitaj_json_za_uvoz, ukloni_kopiju_jsona
 
 
 class PodaciMixin:
@@ -25,7 +25,7 @@ class PodaciMixin:
         self.db.save(self.fernet, DB_FILE)  # cijela baza se šifrira i atomski upisuje na disk
         self.log_activity("Čuvanje podataka")
         self._maybe_auto_backup()
-        ukloni_stare_fajlove()  # poslije migracije sa starog JSON dnevnika
+        ukloni_kopiju_jsona()  # poslije migracije sa starog JSON dnevnika
 
     # Pravi automatsku kopiju (dnevnik, sigurnosna datoteka, zakoni) najviše jednom u zadatom intervalu.
     def _maybe_auto_backup(self):
@@ -126,6 +126,66 @@ class PodaciMixin:
                     "Uvoz nije uspio. Provjerite pripada li datoteka ovom računu.\n\n" + str(exc),
                     parent=self,
                 )
+
+    # Uvoz nešifriranog dnevnika starije verzije (school_log.json). Unosi se dodaju postojećima, a ono što već
+    # postoji se preskače. Odabrana datoteka se samo čita.
+    def import_json(self):
+        naslov = "Uvoz starog dnevnika"
+        path = filedialog.askopenfilename(
+            parent=self, title="Odaberite stari dnevnik (JSON)", filetypes=[("Stari dnevnik", "*.json")]
+        )
+        if not path or self.db is None:  # db je None ako se aplikacija u međuvremenu zaključala
+            return
+        try:
+            stari = ucitaj_json_za_uvoz(path)
+        except (OSError, RuntimeError) as exc:
+            return messagebox.showerror(naslov, f"Datoteku nije moguće uvesti.\n\n{exc}", parent=self)
+        try:
+            nove = self.db.nove_stavke(stari)
+            if not any(nove.values()):
+                return messagebox.showinfo(naslov, "Nema ničega novog: sve iz datoteke već postoji.", parent=self)
+            opis = f"Novih unosa: {len(nove['unos'])}"
+            if nove["unos"]:
+                datumi = [datetime.strptime(u["datum"], "%Y-%m-%d") for u in nove["unos"]]
+                opis += f" ({min(datumi):%d.%m.%Y.} – {max(datumi):%d.%m.%Y.})"
+            opis += f"\nNovih podsjetnika: {len(nove['podsjetnik'])}\nNovih kontakata: {len(nove['kontakt'])}"
+            preskoceno = len(stari.conn.execute("SELECT id FROM unos").fetchall()) - len(nove["unos"])
+            if preskoceno:
+                opis += f"\nUnosa koji već postoje (preskaču se): {preskoceno}"
+            if not messagebox.askyesno(
+                naslov, opis + "\n\nPostojeći podaci ostaju, a novi se dodaju. Nastaviti?", parent=self
+            ):
+                return
+            if self.db is None:
+                return
+            try:
+                if os.path.exists(DB_FILE):
+                    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                    shutil.copy2(DB_FILE, f"{DB_FILE}.before_import_{stamp}.bak")
+            except OSError as exc:
+                return messagebox.showerror(
+                    naslov, f"Kopiju trenutnih podataka nije moguće izraditi, pa ništa nije uvezeno.\n\n{exc}", parent=self
+                )
+            self.db.dodaj_iz(stari)
+        finally:
+            stari.close()
+        self.refresh()
+        try:
+            self.save()
+        except OSError as exc:
+            return messagebox.showerror(
+                naslov,
+                "Podaci su uvezeni, ali nisu spremljeni na disk. Ne zatvarajte program; "
+                f"pokušajte Ostalo → Spremi.\n\n{exc}",
+                parent=self,
+            )
+        self.log_activity("Uvoz starog dnevnika (JSON)")
+        messagebox.showinfo(
+            naslov,
+            "Uvoz je uspio.\n\n" + opis + "\n\nOdabrana datoteka nije šifrirana. "
+            "Kad provjerite da je sve preneseno, izbrišite je.",
+            parent=self,
+        )
 
     # Pravi sigurnosnu kopiju dnevnika i zakona/pravilnika u odabrani folder.
     def backup_data(self):

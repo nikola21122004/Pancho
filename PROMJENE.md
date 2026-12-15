@@ -51,3 +51,18 @@ Svih 17 modula pročitano je red po red. Ispod je svaka promjena: gdje, što je 
 - `python -m py_compile` za sve module: prolazi.
 - Izolirani test (s `HOME` u privremenoj mapi, bez diranja stvarnih podataka): šifrirano spremanje i učitavanje, atomsko spremanje djeteta i skrbnika, uklanjanje asistenta bez rješenja, migracija ispravnog i neispravnog JSON-a, brisanje starih automatskih kopija (svaka od 30 preostalih ima sigurnosnu datoteku) i mjesečna navigacija. Sve prolazi.
 - Sučelje (Tkinter prozori) nije automatski testirano. Preporuka: jednom ručno proći prijavu, unos, Vrtić i podsjetnike.
+
+## Nadogradnja sa starijih verzija (15. 12. 2026.)
+
+- `migracija.py` – `preuzmi_iz_korisnickog_foldera` (prije `premjesti_…`): stari podaci se **kopiraju**, a originali ostaju. Prije su se brisali, pa starija verzija više nije nalazila svoj dnevnik.
+- `migracija.py` – `ukloni_kopiju_jsona` (prije `ukloni_stare_fajlove`): stari `school_log.ped` se više ne preimenuje, a `school_log.json` se ne briše. Prije se JSON trajno brisao i kad nije bio prenesen, jer je nova baza već postojala.
+- Ako uz novu verziju već postoji drugi račun bez ijednog dnevnika, sklanja se u `.drugi_racun_….bak`, a stari šifrirani dnevnik preuzima se zajedno sa svojom sigurnosnom datotekom. Prije je javljao da je „zaključan ili oštećen”.
+- Ako nova baza već postoji, stari dnevnik iz korisničkog foldera ne dira se i **ne prenosi se sam**.
+- Stari `school_log.json` nije šifriran i ostaje na disku: izbrišite ga ručno kad provjerite da je sve preneseno.
+- Testovi: `testovi/test_migracija.py`.
+
+## Uvoz starog dnevnika (JSON)
+
+- Nova stavka **Ostalo → Uvoz starog dnevnika (JSON)**: dodaje unose, podsjetnike i kontakte iz `school_log.json` starije verzije. Postojeći podaci ostaju, a ono što već postoji (i u košu) preskače se.
+- Prije uvoza prikazuje se broj novih unosa i traži potvrda, a trenutna baza se kopira u `school_log.pedb.before_import_….bak`.
+- Testovi: `testovi/test_uvoz_jsona.py`.

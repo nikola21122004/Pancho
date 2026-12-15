@@ -3,6 +3,8 @@
 import json
 import os
 import shutil
+import sqlite3
+from datetime import datetime
 
 from .baza import Store
 from .config import ACTIVITY_FILE, APP_DIR, AUTO_BACKUP_DIR, DB_FILE, LAWS_FILE, SECURITY_FILE, SETTINGS_FILE
@@ -11,46 +13,66 @@ STARI_ENKRIPTOVANI = os.path.join(APP_DIR, "school_log.ped")  # JSON dnevnik, š
 STARI_JSON = os.path.join(APP_DIR, "school_log.json")  # JSON dnevnik, običan tekst
 
 
-def premjesti_iz_korisnickog_foldera():
-    """Prebacuje podatke iz najstarijeg mjesta (korisnički folder) u APP_DIR.
+def _isti_sadrzaj(a, b):
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        return fa.read() == fb.read()
 
-    Sigurno: prvo se kopiraju svi datoteke, provjeri se veličina, i tek onda se brišu originali.
-    Ako išta pođe po zlu, originali ostaju gdje su. Postojeći datoteke se nikad ne prepisuju."""
+
+def preuzmi_iz_korisnickog_foldera():
+    """Kopira podatke iz najstarijeg mjesta (korisnički folder) u APP_DIR.
+
+    Originali se nikad ne brišu: starija verzija programa ih i dalje čita, pa se korisnica može vratiti na nju.
+    Ako nova baza već postoji, ne dira se ništa. Ako kopiranje ne uspije, poništava se."""
+    if os.path.exists(DB_FILE):
+        return
     home = os.path.expanduser("~")
-    # Sigurnosni datoteka ide prvi: bez njega se šifrirani dnevnik ne može otvoriti.
+    stara_sigurnost = os.path.join(home, "pedagog_asistent_security.json")
+    stari_dnevnik = os.path.join(home, "school_log.ped")
     parovi = [
-        ("pedagog_asistent_security.json", SECURITY_FILE),
-        ("school_log.ped", STARI_ENKRIPTOVANI),
-        ("school_log.json", STARI_JSON),
-        ("pedagog_asistent_laws.json", LAWS_FILE),
-        ("pedagog_asistent_settings.json", SETTINGS_FILE),
-        ("pedagog_asistent_activity.json", ACTIVITY_FILE),
+        (stara_sigurnost, SECURITY_FILE),
+        (stari_dnevnik, STARI_ENKRIPTOVANI),
+        (os.path.join(home, "school_log.json"), STARI_JSON),
+        (os.path.join(home, "pedagog_asistent_laws.json"), LAWS_FILE),
+        (os.path.join(home, "pedagog_asistent_settings.json"), SETTINGS_FILE),
+        (os.path.join(home, "pedagog_asistent_activity.json"), ACTIVITY_FILE),
     ]
     kopirano = []
+    sklonjeno = None
     try:
-        for staro_ime, nova_putanja in parovi:
-            stara_putanja = os.path.join(home, staro_ime)
-            if os.path.isfile(stara_putanja) and not os.path.exists(nova_putanja):
-                shutil.copy2(stara_putanja, nova_putanja)
-                kopirano.append((stara_putanja, nova_putanja))
-                if os.path.getsize(stara_putanja) != os.path.getsize(nova_putanja):
+        # Šifrirani dnevnik otvara samo njegova sigurnosna datoteka. Ako u APP_DIR već postoji drugi račun, a uz
+        # njega nema nijednog dnevnika, taj se račun sklanja (ne briše) da dnevnik i ključ ostanu zajedno.
+        if (
+            os.path.isfile(stari_dnevnik)
+            and os.path.isfile(stara_sigurnost)
+            and os.path.exists(SECURITY_FILE)
+            and not os.path.exists(STARI_ENKRIPTOVANI)
+            and not _isti_sadrzaj(stara_sigurnost, SECURITY_FILE)
+        ):
+            cilj = SECURITY_FILE + ".drugi_racun_" + datetime.now().strftime("%Y%m%d_%H%M%S") + ".bak"
+            os.replace(SECURITY_FILE, cilj)
+            sklonjeno = cilj
+        for stara, nova in parovi:
+            if os.path.isfile(stara) and not os.path.exists(nova):
+                kopirano.append(nova)
+                shutil.copy2(stara, nova)
+                if os.path.getsize(stara) != os.path.getsize(nova):
                     raise OSError("Kopija nije potpuna")
     except OSError:
-        for _stara, nova in kopirano:  # poništi: ostaje sve kako je bilo
+        for nova in kopirano:  # poništi: ostaje sve kako je bilo
             try:
                 os.remove(nova)
             except OSError:
                 pass
+        if sklonjeno:
+            try:
+                os.replace(sklonjeno, SECURITY_FILE)
+            except OSError:
+                pass
         return
-    for stara, _nova in kopirano:
-        try:
-            os.remove(stara)
-        except OSError:
-            pass
     stari_backup = os.path.join(home, "Pedagog_Asistent_AutoBackup")
     if os.path.isdir(stari_backup) and not os.path.exists(AUTO_BACKUP_DIR):
         try:
-            shutil.move(stari_backup, AUTO_BACKUP_DIR)
+            shutil.copytree(stari_backup, AUTO_BACKUP_DIR)
         except OSError:
             pass
 
@@ -80,6 +102,30 @@ def dnevnik_iz_jsona(raw):
     return store
 
 
+def ucitaj_json_za_uvoz(putanja):
+    """Stari JSON dnevnik koji je korisnica odabrala -> privremena baza. Za neispravnu datoteku diže RuntimeError.
+    Datumi se provjeravaju jer bi unos s neispravnim datumom kasnije rušio prikaz i podsjetnike."""
+    with open(putanja, "rb") as f:
+        raw = f.read()
+    try:
+        store = dnevnik_iz_jsona(raw.removeprefix(b"\xef\xbb\xbf"))  # Notepad zna dodati BOM na početak
+    except (AttributeError, TypeError, ValueError, sqlite3.Error):
+        raise RuntimeError("Neispravan format dnevnika.") from None
+    for tablica in ("unos", "podsjetnik"):
+        for r in store.conn.execute(f"SELECT id, naslov, datum, vrijeme FROM {tablica}").fetchall():
+            try:
+                datum = datetime.strptime(r["datum"].strip(), "%Y-%m-%d").strftime("%Y-%m-%d")  # 2026-1-5 -> 2026-01-05
+                vrijeme = datetime.strptime(r["vrijeme"].strip(), "%H:%M").strftime("%H:%M")
+            except ValueError:
+                store.close()
+                raise RuntimeError(
+                    f"Neispravan datum ili vrijeme: „{r['naslov']}” ({r['datum']} {r['vrijeme']})."
+                ) from None
+            store.conn.execute(f"UPDATE {tablica} SET datum=?, vrijeme=? WHERE id=?", (datum, vrijeme, r["id"]))
+    store.conn.commit()
+    return store
+
+
 def otvori_dnevnik(fernet):
     """Otvara dnevnik: novu bazu ako postoji, inače prebacuje stari JSON dnevnik, inače pravi praznu."""
     if os.path.exists(DB_FILE):
@@ -95,8 +141,7 @@ def otvori_dnevnik(fernet):
             with open(STARI_JSON, "rb") as f:
                 return dnevnik_iz_jsona(f.read())
         except Exception:
-            # Datoteka se ne može pročitati: sklanja se pod drugim imenom, da je ukloni_stare_fajlove()
-            # ne izbriše pri prvom spremanju (prije se brisala, a s njom i svi stari podaci).
+            # Datoteka se ne može pročitati: sklanja se pod drugim imenom i ostaje sačuvana.
             try:
                 os.replace(STARI_JSON, STARI_JSON + ".neucitan.bak")
             except OSError:
@@ -104,16 +149,19 @@ def otvori_dnevnik(fernet):
     return Store.nova()
 
 
-def ukloni_stare_fajlove():
-    """Poslije prvog uspješnog čuvanja nove baze: običan JSON se briše, a stari šifrirani dnevnik
-    se sklanja u .bak (ostaje za svaki slučaj; možeš ga izbrisati kad provjeriš da je sve preneseno)."""
-    if not os.path.exists(DB_FILE):
-        return
+def ukloni_kopiju_jsona():
+    """Poslije čuvanja nove baze uklanja nešifriranu kopiju starog dnevnika iz APP_DIR, ali samo ako isti takav
+    original i dalje postoji u korisničkom folderu. Stari dnevnici se inače ne brišu i ne preimenuju, jer ih
+    starija verzija programa traži pod istim imenom."""
+    original = os.path.join(os.path.expanduser("~"), "school_log.json")
     try:
-        if os.path.exists(STARI_JSON):
+        if (
+            os.path.exists(DB_FILE)
+            and os.path.exists(STARI_JSON)
+            and os.path.isfile(original)
+            and _isti_sadrzaj(original, STARI_JSON)
+        ):
             os.remove(STARI_JSON)
-        if os.path.exists(STARI_ENKRIPTOVANI):
-            os.replace(STARI_ENKRIPTOVANI, STARI_ENKRIPTOVANI + ".prije_sqlitea.bak")
     except OSError:
         pass
 
