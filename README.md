@@ -182,3 +182,4 @@ testovi/
 - Nema vanjskih ovisnosti osim gore navedenih; sučelje je Tkinter.
 - Popis pregledanih i ispravljenih bagova: [PROMJENE.md](PROMJENE.md).
 - Podaci (`*.pedb`, ključevi) su u `.gitignore` i nikad se ne komitiraju.
+# Pancho
