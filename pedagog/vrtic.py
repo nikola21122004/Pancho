@@ -4,6 +4,7 @@ import sqlite3
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from . import stil
 from .baza import SKRBNISTVO, SRODSTVO, ULOGE_OSOBLJA, ULOGE_TIMA, VRSTE_SKUPINE, pripremi_dijete
 from .config import BG, CARD, TEXT
 from .uvoz_djece import UvozDjeceWindow
@@ -56,39 +57,13 @@ class VrticWindow(tk.Toplevel):
         self.bind("<Escape>", lambda e: self.destroy())
 
     # ---------------------------------------------------------------- pomoćno
-    def _tree(self, parent, cols, heads, widths, height=6):
-        frame = tk.Frame(parent, bg=BG)
-        tree = ttk.Treeview(frame, columns=cols, show="headings", selectmode="browse", height=height)
-        for c, h, w in zip(cols, heads, widths):
-            tree.heading(c, anchor="w", text=h)
-            tree.column(c, width=w, minwidth=50, anchor="w")
-        sb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=sb.set)
-        tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
-        return tree, frame
+    # Izgled je zajednički za cijelu aplikaciju (stil.py).
+    _tree = staticmethod(stil.tablica)
+    _field = staticmethod(stil.polje)
+    _combo = staticmethod(stil.izbornik)
 
     def _dialog(self, title):
-        d = tk.Toplevel(self)
-        d.title(title)
-        d.configure(bg=BG, padx=20, pady=16)
-        d.transient(self)
-        d.columnconfigure(1, weight=1)
-        d.bind("<Escape>", lambda e: d.destroy())
-        d.grab_set()
-        return d
-
-    def _field(self, d, row, label, var, width=34):
-        tk.Label(d, text=label, bg=BG, fg=TEXT).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=5)
-        e = ttk.Entry(d, textvariable=var, width=width)
-        e.grid(row=row, column=1, sticky="ew", pady=5)
-        return e
-
-    def _combo(self, d, row, label, var, values):
-        tk.Label(d, text=label, bg=BG, fg=TEXT).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=5)
-        c = ttk.Combobox(d, textvariable=var, values=values, state="readonly", width=32)
-        c.grid(row=row, column=1, sticky="ew", pady=5)
-        return c
+        return stil.dijalog(self, title)
 
     @staticmethod
     def _sel(tree):

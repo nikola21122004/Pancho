@@ -23,11 +23,12 @@ Pri prvom pokretanju izrađuje se račun (korisničko ime + lozinka od najmanje 
 | Dio | Opis |
 |---|---|
 | Dnevnik | Unosi po danu, tjednu, mjesecu ili svi; tip (boja), osobe, status, bilješke; pretraga |
-| Koš za smeće | Izbrisani unosi ostaju 30 dana, zatim se trajno uklanjaju |
+| Koš za smeće | Izbrisani unosi, stručni aktivi i planovi istraživačkog rada ostaju 30 dana, zatim se trajno uklanjaju |
 | Podsjetnici | Iskočni prozor u zadano vrijeme (aplikacija mora biti otvorena), odgoda 10 min |
 | Kontakti | Imenik s pretragom |
 | Vrtić | Objekti → skupine → djeca (primarni skrbnik, rješenje, napomene) i odgojitelji/asistenti; stručni tim |
 | Uvoz djece iz Excela | Cijela skupina odjednom iz `.xlsx` popisa, s pregledom prije uvoza ([upute](#uvoz-djece-iz-excela)) |
+| Plan i program stažiranja | Četiri faze sa zadacima i rokovima, statistika, istraživački rad, stručni aktivi, esej i literatura ([upute](#plan-i-program-stažiranja)) |
 | Baza podataka | Tablični pregled svih podataka s filterima, pretragom i sortiranjem |
 | Izvješća | Dnevno izvješće i izvješće o osobi, kao tekst ili PDF |
 | Zakoni i pravilnici | Uvoz PDF/DOCX/TXT i pretraga bez obzira na kvačice (č = c) |
@@ -71,6 +72,46 @@ Ostali stupci (npr. RB) i prazni redci se preskaču.
 Dijete bez upisanog datuma rođenja može se uvesti, kao i pri ručnom unosu. Roditelji, skrbništvo i rješenje
 nisu u Excelu, pa dobivaju početne vrijednosti. Uredite ih dvoklikom na dijete. Uvoz se sprema u cijelosti ili
 nikako: ako se dogodi greška, nijedno dijete nije dodano.
+
+## Plan i program stažiranja
+
+Otvara se gumbom **Plan i program stažiranja** na dnu glavnog prozora. Lijevo birate što želite vidjeti, a
+desno je sadržaj. Uz statistiku i svaku fazu piše postotak gotovih zadataka.
+
+**Faze.** Četiri faze i njihovi zadaci već su upisani.
+
+- Kliknite kućicu kad je zadatak gotov. Tekst se precrta, a u stupac *Završeno* upiše se današnji datum.
+  Klikom na datum možete ga promijeniti. Kad kvačicu skinete, datum se briše.
+- Klik na stupac *Rok* otvara kalendar. Ako je rok prošao, a zadatak nije gotov, rok je označen žuto.
+- Odaberite zadatak pa kliknite **Uredi** ili **Izbriši**. Cijeli tekst odabranog zadatka piše ispod tablice.
+  Novi dodajete gumbom **Dodaj zadatak**. Izbrisani zadatak ne ide u koš.
+- Naziv i datume faze mijenjate gumbom **Uredi fazu**.
+
+**Statistika.** Napredak po fazama i ukupno te dva popisa: *Prošao rok* i *Uskoro* (rok u sljedećih 14 dana).
+Klik na zadatak otvara njegovu fazu.
+
+**Stručne obveze**
+
+| Stavka | Što sadrži |
+|---|---|
+| Istraživački rad | Vrsta (istraživački ili praktični rad), tema i planovi s provedbama i vrednovanjima |
+| Stručni aktiv | Više aktiva, svaki s temom, datumom te poljima Planiranje, Provedba i Vrednovanje. Izbrisani aktiv ide u koš za smeće. |
+| Ogledni esej | Tema i tekst s brojem riječi. Sprema se sam svakih 30 sekundi. |
+| Stručna literatura | Naslov, autor i godina, s pretragom. Klik na naslov stupca sortira popis. |
+
+**Istraživački rad.** Unosi su povezani: plan → provedba → vrednovanje.
+
+1. Kliknite **Dodaj plan** i upišite naslov i tekst. Planova može biti više, a uz svaki piše npr. „2 provedbe,
+   1 vrednovanje“.
+2. Odaberite plan lijevo. Desno se prikazuje plan, a ispod njega uvučeno njegove provedbe i vrednovanja.
+3. Na planu kliknite **Dodaj provedbu**, a na provedbi **Dodaj vrednovanje**. Svaka provedba može imati jedno
+   vrednovanje.
+
+Datum i vrijeme unosa bilježe se sami. Izbrisani plan ide u koš zajedno sa svojim provedbama i vrednovanjima i
+tako se i vraća. Pojedinačno izbrisana provedba ili vrednovanje ne ide u koš.
+
+**Spremanje.** Tekst aktiva i eseja sprema se i kad prijeđete na drugu stavku, zatvorite prozor ili se aplikacija
+sama zaključa. U ovom prozoru `Ctrl/Cmd+S` odmah sprema tekst.
 
 ## Gdje su podaci
 
@@ -119,12 +160,17 @@ pedagog/
   kontakti.py           imenik
   vrtic.py              objekti, skupine, djeca, osoblje, stručni tim
   uvoz_djece.py         uvoz djece iz Excela (čitanje, pregled, spremanje)
+  stil.py               zajednički izgled prozora (fontovi, polja, tablice, dijalozi)
+  staziranje.py         plan i program stažiranja (prozor)
+  plan_staziranja.py    početne faze i zadaci
+  kalendar.py           odabir datuma
   pregled.py            tablični pregled baze
   izvjestaji.py         tekstualna i PDF izvješća
   zakoni.py             uvoz i pretraga zakona
   pomocne.py            pomoćne funkcije (tekst, datumi, otvaranje datoteka)
 testovi/
   test_uvoz_djece.py    provjera uvoza (python -m unittest discover testovi)
+  test_staziranje.py    provjera plana stažiranja
   popis_djece.xlsx      primjer popisa s izmišljenom djecom
 ```
 

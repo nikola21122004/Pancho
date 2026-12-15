@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from .config import BG, CARD, TEXT
 from .pomocne import fold
+from .stil import slika_kvacice
 
 NASLOV = "Uvoz djece iz Excela"
 
@@ -258,22 +259,11 @@ class UvozDjeceWindow(tk.Toplevel):
         c.grid(row=row, column=1, sticky="w", pady=5)
         return c
 
-    @staticmethod
-    def _slika_kvacice(ukljuceno):
-        """Kućica 16x16 nacrtana u kodu: isti izgled na svakom sustavu, bez dodatnih datoteka."""
-        slika = tk.PhotoImage(width=16, height=16)
-        slika.put(TEXT, to=(0, 0, 16, 16))
-        slika.put(CARD, to=(1, 1, 15, 15))
-        if ukljuceno:
-            for x, y in ((3, 7), (4, 8), (5, 9), (6, 10), (7, 9), (8, 8), (9, 7), (10, 6), (11, 5), (12, 4)):
-                slika.put(TEXT, to=(x, y, x + 1, y + 3))
-        return slika
-
     def _gradi_tablicu(self):
         okvir = tk.Frame(self, bg=BG)
         okvir.grid(row=5, column=0, columnspan=2, sticky="nsew")
         self.tree = ttk.Treeview(okvir, columns=(*self.POLJA, "stanje"), selectmode="browse", height=10)
-        self.kvacice = {x: self._slika_kvacice(x) for x in (True, False)}
+        self.kvacice = {x: slika_kvacice(x) for x in (True, False)}
         self.tree.heading("#0", text="Uvoz", anchor="w")
         self.tree.column("#0", width=64, minwidth=64, stretch=False, anchor="w")
         for c, naslov, sirina in (

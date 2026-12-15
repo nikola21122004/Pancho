@@ -17,6 +17,7 @@ from .pomocne import hr_datum, open_file
 from .pregled import PregledWindow
 from .sesija import SesijaMixin
 from .sigurnost import setup_or_login
+from .staziranje import StaziranjeWindow
 from .unos import UnosMixin
 from .vrtic import VrticWindow
 from .zakoni import LawsWindow
@@ -110,6 +111,15 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
         )
         s.configure("Treeview.Heading", anchor="w", padding=(6, 5))  # naslovi poravnati s tekstom ispod njih
         s.map("Treeview", background=[("selected", SEL)], foreground=[("selected", TEXT)])
+        # Trake napretka (plan stažiranja)
+        s.configure(
+            "Horizontal.TProgressbar",
+            background="#cde9dc",
+            lightcolor="#cde9dc",
+            darkcolor="#cde9dc",
+            troughcolor=CARD,
+            bordercolor="#e3cfd9",
+        )
         # Ujednačen izgled polja za unos: tanki obrub, bez dodatnog okvira oko kućica
         self.option_add("*Entry.highlightThickness", 1)
         self.option_add("*Entry.highlightBackground", "#e3cfd9")
@@ -225,6 +235,7 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
         # Gumbi na dnu: izvješće za kraj dana u PDF-u i podsjetnici
         foot = tk.Frame(self, bg=BG)
         foot.pack(pady=(0, 4))
+        self.btn(foot, "Plan i program stažiranja", self.open_staziranje, "#cde9dc")
         self.btn(foot, "Dnevno izvješće (PDF)", self.export_pdf, "#ffe6bb")
         self.btn(foot, "Izvješće o osobi", self.open_person, "#ffe6bb")
         self.btn(foot, "Podsjetnici", self.open_reminders, "#f0d9ef")
@@ -331,6 +342,22 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
             w.focus_force()
         else:
             self.vrtic_win = VrticWindow(self)
+
+    # Otvara prozor "Plan i program stažiranja" (faze, statistika, stručne obveze).
+    def open_staziranje(self):
+        w = getattr(self, "staz_win", None)
+        if w is not None and w.winfo_exists():
+            w.deiconify()
+            w.lift()
+            w.focus_force()
+        else:
+            self.staz_win = StaziranjeWindow(self)
+
+    # Ako je prozor stažiranja otvoren, prikaže ono što je vraćeno iz koša.
+    def refresh_staziranje(self):
+        w = getattr(self, "staz_win", None)
+        if w is not None and w.winfo_exists():
+            w.osvjezi()
 
     # Otvara prozor sa zakonima i pravilnicima (ako je već otvoren, samo ga vraća naprijed).
     def open_laws(self):

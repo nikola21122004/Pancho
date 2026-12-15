@@ -6,6 +6,12 @@ from tkinter import messagebox, ttk
 from .config import BG, TEXT, TRASH_DAYS
 from .pomocne import fmt_date
 
+# Poruke nakon vraćanja stavki plana stažiranja
+VRACENO = {
+    "aktiv": "Stručni aktiv je ponovno u planu stažiranja.",
+    "plan": "Plan istraživačkog rada je vraćen, zajedno s provedbama i vrednovanjima.",
+}
+
 
 # Prozor sa izbrisanim unosima: vraćanje (Vrati), trajno brisanje i pražnjenje koša.
 # Unosi ovdje ostaju TRASH_DAYS dana, a zatim se sami trajno uklone (App.purge_trash).
@@ -42,26 +48,35 @@ class TrashWindow(tk.Toplevel):
     # Ponovno puni tablicu (najskorije izbrisani su na vrhu).
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
-        rows = [(t["id"], t) for t in self.app.db.trash()]  # najskorije izbrisani prvi
-        for i, t in rows:
+        for t in self.app.db.trash():  # najskorije izbrisani prvi
             e = t["entry"]
             self.tree.insert(
                 "",
                 "end",
-                iid=str(i),
+                iid=f'{t["vrsta"]}:{t["id"]}',
                 values=(t.get("deleted", ""), e["date"], e["time"], e["title"], e.get("person", "")),
             )
 
-    # Redni broj označenog unosa u košu (ili None).
+    # Označena stavka u košu: (vrsta, redni broj) ili None. Vrsta je "unos", "aktiv" ili "plan".
     def selected(self):
         sel = self.tree.selection()
-        return int(sel[0]) if sel else None
+        if not sel:
+            return None
+        vrsta, i = sel[0].split(":")
+        return vrsta, int(i)
 
     # Vraća označeni unos u dnevnik (na njegov originalni datum).
     def restore(self):
-        i = self.selected()
-        if i is None:
+        odabrano = self.selected()
+        if odabrano is None:
             return messagebox.showinfo("Vraćanje", "Prvo odaberite unos na popisu.", parent=self)
+        vrsta, i = odabrano
+        if vrsta != "unos":
+            self.app.db.restore_staz(vrsta, i)
+            self.app.save()
+            self.refresh()
+            self.app.refresh_staziranje()
+            return messagebox.showinfo("Vraćeno", VRACENO[vrsta], parent=self)
         e = self.app.db.restore_entry(i)
         self.app.save()
         self.app.refresh()
@@ -70,11 +85,15 @@ class TrashWindow(tk.Toplevel):
 
     # Trajno briše označeni unos (prvo pita za potvrdu).
     def forever(self):
-        i = self.selected()
-        if i is None:
+        odabrano = self.selected()
+        if odabrano is None:
             return messagebox.showinfo("Brisanje", "Prvo odaberite unos na popisu.", parent=self)
         if messagebox.askyesno("Brisanje", "Trajno izbrisati ovaj unos? Ovo se ne može poništiti.", parent=self):
-            self.app.db.purge_entry(i)
+            vrsta, i = odabrano
+            if vrsta == "unos":
+                self.app.db.purge_entry(i)
+            else:
+                self.app.db.purge_staz(vrsta, i)
             self.app.save()
             self.refresh()
 

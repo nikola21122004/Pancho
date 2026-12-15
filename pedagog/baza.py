@@ -4,9 +4,10 @@ Zahtijeva Python 3.11+ (sqlite3 serialize / deserialize)."""
 
 import os
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from .config import DEFAULT_STATUSES, DEFAULT_TYPES
+from .plan_staziranja import PLAN_STAZIRANJA
 from .pomocne import fold
 
 SQLITE_HEADER = b"SQLite format 3\x00"
@@ -135,6 +136,87 @@ CREATE INDEX IF NOT EXISTS ix_zaposlenje_skupina ON zaposlenje(skupina_id);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_zaposlenje ON zaposlenje(zaposlenik_id, skupina_id, uloga, COALESCE(dijete_id, 0));
 CREATE INDEX IF NOT EXISTS ix_dijete_skupina ON dijete(skupina_id);
 
+-- ---------- plan i program stažiranja ----------
+CREATE TABLE IF NOT EXISTS faza (
+    id          INTEGER PRIMARY KEY,
+    oznaka      TEXT NOT NULL UNIQUE,          -- "I. faza" (bočna traka)
+    naziv       TEXT NOT NULL,
+    datum_od    TEXT NOT NULL,
+    datum_do    TEXT NOT NULL,
+    redoslijed  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS zadatak (
+    id          INTEGER PRIMARY KEY,
+    faza_id     INTEGER NOT NULL REFERENCES faza(id) ON DELETE CASCADE,
+    grupa       TEXT NOT NULL,
+    tekst       TEXT NOT NULL,
+    gotovo      INTEGER NOT NULL DEFAULT 0 CHECK (gotovo IN (0,1)),
+    rok         TEXT,
+    zavrseno    TEXT CHECK (gotovo = 1 OR zavrseno IS NULL),
+    redoslijed  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_zadatak_faza ON zadatak(faza_id);
+
+-- istraživački rad i esej postoje samo jednom (uvijek red s id = 1)
+CREATE TABLE IF NOT EXISTS istrazivacki_rad (
+    id     INTEGER PRIMARY KEY CHECK (id = 1),
+    vrsta  TEXT NOT NULL DEFAULT 'istrazivacki' CHECK (vrsta IN ('istrazivacki','prakticni')),
+    tema   TEXT NOT NULL DEFAULT ''
+);
+
+-- istraživački rad: plan -> provedbe -> vrednovanje (najviše jedno po provedbi)
+CREATE TABLE IF NOT EXISTS plan (
+    id          INTEGER PRIMARY KEY,
+    naslov      TEXT NOT NULL,
+    tekst       TEXT NOT NULL DEFAULT '',
+    uneseno     TEXT NOT NULL,
+    obrisano_u  TEXT                           -- NULL = aktivan, inače je u košu (s provedbama i vrednovanjima)
+);
+
+CREATE TABLE IF NOT EXISTS provedba (
+    id       INTEGER PRIMARY KEY,
+    plan_id  INTEGER NOT NULL REFERENCES plan(id) ON DELETE CASCADE,
+    tekst    TEXT NOT NULL,
+    datum    TEXT,
+    uneseno  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_provedba_plan ON provedba(plan_id);
+
+CREATE TABLE IF NOT EXISTS vrednovanje (
+    id           INTEGER PRIMARY KEY,
+    provedba_id  INTEGER NOT NULL UNIQUE REFERENCES provedba(id) ON DELETE CASCADE,
+    tekst        TEXT NOT NULL,
+    uneseno      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS strucni_aktiv (
+    id                    INTEGER PRIMARY KEY,
+    tema                  TEXT NOT NULL DEFAULT '',
+    datum                 TEXT,
+    planiranje            TEXT NOT NULL DEFAULT '',
+    provedba              TEXT NOT NULL DEFAULT '',
+    vrednovanje           TEXT NOT NULL DEFAULT '',
+    planiranje_izmjena    TEXT,
+    provedba_izmjena      TEXT,
+    vrednovanje_izmjena   TEXT,
+    obrisano_u            TEXT                 -- NULL = aktivan, inače je u košu
+);
+
+CREATE TABLE IF NOT EXISTS esej (
+    id       INTEGER PRIMARY KEY CHECK (id = 1),
+    tema     TEXT NOT NULL DEFAULT '',
+    tekst    TEXT NOT NULL DEFAULT '',
+    izmjena  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS literatura (
+    id      INTEGER PRIMARY KEY,
+    naslov  TEXT NOT NULL,
+    autor   TEXT NOT NULL DEFAULT '',
+    godina  TEXT NOT NULL
+);
+
 CREATE TRIGGER IF NOT EXISTS tr_asistent_dijete_ins BEFORE INSERT ON zaposlenje
 WHEN NEW.uloga = 'asistent_uz_dijete'
 BEGIN
@@ -189,6 +271,14 @@ ULOGE_TIMA = {
 }
 SKRBNISTVO = {"oba_roditelja": "Oba roditelja", "majka": "Majka", "otac": "Otac", "skrbnik": "Skrbnik"}
 SRODSTVO = {"majka": "Majka", "otac": "Otac", "skrbnik": "Skrbnik", "drugo": "Drugo"}
+
+VRSTE_RADA = {"istrazivacki": "Istraživački rad", "prakticni": "Praktični rad"}
+TRI_POLJA = ("planiranje", "provedba", "vrednovanje")  # velika polja stručnog aktiva
+# Stavke plana stažiranja koje idu u koš: vrsta -> (tablica, stupac s nazivom, opis u košu)
+KOS_STAZIRANJA = {
+    "aktiv": ("strucni_aktiv", "tema", "Stručni aktiv"),
+    "plan": ("plan", "naslov", "Plan istraživačkog rada"),
+}
 
 DA_NE = "da_ne"  # oznaka za stupac 0/1 koja se prikazuje kao Da / –
 
@@ -374,6 +464,7 @@ class Store:
         store = cls(sqlite3.connect(":memory:"))
         store.conn.executescript(SCHEMA)
         store._seed_objekti()
+        store._seed_staziranje()
         for naziv, boja in DEFAULT_TYPES.items():
             store.conn.execute("INSERT OR IGNORE INTO tip(naziv, boja) VALUES (?,?)", (naziv, boja))
         for naziv, trazi in DEFAULT_STATUSES.items():
@@ -399,7 +490,9 @@ class Store:
         store = cls(conn)
         store.conn.executescript(SCHEMA)  # dodaje samo ono što fali (npr. tablice iz novijih verzija)
         store._dodaj_stupce()
+        store._prebaci_istrazivacki_rad()
         store._seed_objekti()
+        store._seed_staziranje()
         store.conn.commit()
         from .migracija import prevedi_zadane_nazive
 
@@ -442,9 +535,54 @@ class Store:
         if "napomene" not in stupci:
             self.conn.execute("ALTER TABLE dijete ADD COLUMN napomene TEXT NOT NULL DEFAULT ''")
 
+    def _prebaci_istrazivacki_rad(self):
+        """Prva verzija je imala po jedno polje Planiranje, Provedba i Vrednovanje. Upisani tekst postaje prvi
+        plan, njegova provedba i njezino vrednovanje, a stari se stupci uklanjaju (pa se ovo radi samo jednom)."""
+        stupci = {r["name"] for r in self.conn.execute("PRAGMA table_info(istrazivacki_rad)")}
+        if "planiranje" not in stupci:
+            return
+        r = self.conn.execute("SELECT * FROM istrazivacki_rad").fetchone()
+        if r and any(r[p].strip() for p in TRI_POLJA):
+            vrijeme = {p: r[p + "_izmjena"] or _now() for p in TRI_POLJA}
+            pid = self.conn.execute(
+                "INSERT INTO plan(naslov,tekst,uneseno) VALUES (?,?,?)",
+                (r["tema"].strip() or "Prvi plan", r["planiranje"], vrijeme["planiranje"]),
+            ).lastrowid
+            if r["provedba"].strip() or r["vrednovanje"].strip():  # vrednovanje mora imati svoju provedbu
+                rid = self.conn.execute(
+                    "INSERT INTO provedba(plan_id,tekst,uneseno) VALUES (?,?,?)",
+                    (pid, r["provedba"], vrijeme["provedba"]),
+                ).lastrowid
+                if r["vrednovanje"].strip():
+                    self.conn.execute(
+                        "INSERT INTO vrednovanje(provedba_id,tekst,uneseno) VALUES (?,?,?)",
+                        (rid, r["vrednovanje"], vrijeme["vrednovanje"]),
+                    )
+        for p in TRI_POLJA:
+            for stupac in (p, p + "_izmjena"):
+                self.conn.execute(f"ALTER TABLE istrazivacki_rad DROP COLUMN {stupac}")
+
     def _seed_objekti(self):
         for naziv in DEFAULT_OBJEKTI:
             self.conn.execute("INSERT OR IGNORE INTO objekt(naziv) VALUES (?)", (naziv,))
+
+    def _seed_staziranje(self):
+        """Upisuje početni plan stažiranja samo ako faza još nema. Ne uspoređuje se zadatak po zadatak:
+        zadatak koji je korisnica izmijenila ili obrisala ne smije se vratiti pri sljedećem pokretanju."""
+        self.conn.execute("INSERT OR IGNORE INTO istrazivacki_rad(id) VALUES (1)")
+        self.conn.execute("INSERT OR IGNORE INTO esej(id) VALUES (1)")
+        if self.conn.execute("SELECT 1 FROM faza").fetchone():
+            return
+        for n, (oznaka, naziv, od, do, grupe) in enumerate(PLAN_STAZIRANJA, start=1):
+            fid = self.conn.execute(
+                "INSERT INTO faza(oznaka,naziv,datum_od,datum_do,redoslijed) VALUES (?,?,?,?,?)",
+                (oznaka, naziv, od, do, n),
+            ).lastrowid
+            zadaci = [(grupa, tekst) for grupa, tekstovi in grupe for tekst in tekstovi]
+            self.conn.executemany(
+                "INSERT INTO zadatak(faza_id,grupa,tekst,redoslijed) VALUES (?,?,?,?)",
+                [(fid, grupa, tekst, r) for r, (grupa, tekst) in enumerate(zadaci, start=1)],
+            )
 
     # ------------------------------------------------------------------
     # Pomoćne funkcije
@@ -521,8 +659,18 @@ class Store:
             self.conn.execute("UPDATE unos SET obrisano_u=? WHERE id=?", (_now(), eid))
 
     def trash(self):
+        """Sve u košu, najskorije izbrisano prvo. `vrsta` je "unos" (dnevnik) ili ključ iz KOS_STAZIRANJA."""
         rows = self.conn.execute("SELECT * FROM unos WHERE obrisano_u IS NOT NULL ORDER BY obrisano_u DESC, id DESC")
-        return [{"id": r["id"], "deleted": r["obrisano_u"], "entry": self._from_row(r, ENTRY_MAP)} for r in rows]
+        out = [
+            {"vrsta": "unos", "id": r["id"], "deleted": r["obrisano_u"], "entry": self._from_row(r, ENTRY_MAP)}
+            for r in rows
+        ]
+        for vrsta, (tablica, naziv, opis) in KOS_STAZIRANJA.items():
+            sql = f"SELECT id, {naziv} AS naziv, obrisano_u FROM {tablica} WHERE obrisano_u IS NOT NULL ORDER BY id DESC"
+            for r in self.conn.execute(sql):
+                unos = {"title": f'{opis}: {r["naziv"] or "(bez teme)"}', "date": "", "time": ""}
+                out.append({"vrsta": vrsta, "id": r["id"], "deleted": r["obrisano_u"], "entry": unos})
+        return sorted(out, key=lambda t: t["deleted"], reverse=True)
 
     def restore_entry(self, eid):
         with self.conn:
@@ -536,12 +684,16 @@ class Store:
     def empty_trash(self):
         with self.conn:
             self.conn.execute("DELETE FROM unos WHERE obrisano_u IS NOT NULL")
+            for tablica, _naziv, _opis in KOS_STAZIRANJA.values():
+                self.conn.execute(f"DELETE FROM {tablica} WHERE obrisano_u IS NOT NULL")
 
     def purge_old_trash(self, days):
         cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M")
         with self.conn:
-            cur = self.conn.execute("DELETE FROM unos WHERE obrisano_u IS NOT NULL AND obrisano_u < ?", (cutoff,))
-        return cur.rowcount
+            return sum(
+                self.conn.execute(f"DELETE FROM {t} WHERE obrisano_u IS NOT NULL AND obrisano_u < ?", (cutoff,)).rowcount
+                for t in ("unos", *(x[0] for x in KOS_STAZIRANJA.values()))
+            )
 
     # ------------------------------------------------------------------
     # Podsjetnici
@@ -824,6 +976,192 @@ class Store:
     def delete_clan_tima(self, cid):
         with self.conn:
             self.conn.execute("DELETE FROM clan_strucnog_tima WHERE id=?", (cid,))
+
+    # ------------------------------------------------------------------
+    # PLAN I PROGRAM STAŽIRANJA: faze i zadaci
+    # ------------------------------------------------------------------
+    def faze(self):
+        """Faze redom, svaka s brojem zadataka (`ukupno`) i gotovih zadataka (`gotovih`)."""
+        sql = """SELECT f.*, COUNT(z.id) AS ukupno, COALESCE(SUM(z.gotovo), 0) AS gotovih
+                 FROM faza f LEFT JOIN zadatak z ON z.faza_id = f.id GROUP BY f.id ORDER BY f.redoslijed"""
+        return [dict(r) for r in self.conn.execute(sql)]
+
+    def save_faza(self, fid, naziv, datum_od, datum_do):
+        with self.conn:
+            self.conn.execute(
+                "UPDATE faza SET naziv=?, datum_od=?, datum_do=? WHERE id=?", (naziv, datum_od, datum_do, fid)
+            )
+
+    def zadaci(self, faza_id):
+        sql = "SELECT * FROM zadatak WHERE faza_id=? ORDER BY redoslijed, id"
+        return [dict(r) for r in self.conn.execute(sql, (faza_id,))]
+
+    def get_zadatak(self, zid):
+        return dict(self.conn.execute("SELECT * FROM zadatak WHERE id=?", (zid,)).fetchone())
+
+    def save_zadatak(self, faza_id, grupa, tekst, rok, zid=None):
+        with self.conn:
+            if zid is None:
+                return self.conn.execute(
+                    "INSERT INTO zadatak(faza_id,grupa,tekst,rok,redoslijed) SELECT ?,?,?,?,"
+                    "COALESCE(MAX(redoslijed),0)+1 FROM zadatak WHERE faza_id=?",
+                    (faza_id, grupa, tekst, rok or None, faza_id),
+                ).lastrowid
+            self.conn.execute("UPDATE zadatak SET grupa=?, tekst=?, rok=? WHERE id=?", (grupa, tekst, rok or None, zid))
+            return zid
+
+    def oznaci_zadatak(self, zid, gotovo):
+        """Kvačica: gotov zadatak dobiva današnji datum završetka, a kad se skine, datum se briše.
+        Vraća upisani datum završetka."""
+        zavrseno = date.today().isoformat() if gotovo else None
+        with self.conn:
+            self.conn.execute(
+                "UPDATE zadatak SET gotovo=?, zavrseno=? WHERE id=?", (1 if gotovo else 0, zavrseno, zid)
+            )
+        return zavrseno
+
+    def set_rok(self, zid, rok):
+        with self.conn:
+            self.conn.execute("UPDATE zadatak SET rok=? WHERE id=?", (rok or None, zid))
+
+    def set_zavrseno(self, zid, datum):
+        with self.conn:
+            self.conn.execute("UPDATE zadatak SET zavrseno=? WHERE id=? AND gotovo=1", (datum or None, zid))
+
+    def delete_zadatak(self, zid):
+        with self.conn:
+            self.conn.execute("DELETE FROM zadatak WHERE id=?", (zid,))
+
+    def rokovi(self, danas, dana=14):
+        """(prošao rok, uskoro): nedovršeni zadaci kojima je rok prošao, odnosno ističe od danas do `dana` dana."""
+        sql = """SELECT z.id, z.tekst, z.rok, z.faza_id, f.oznaka FROM zadatak z JOIN faza f ON f.id = z.faza_id
+                 WHERE z.gotovo = 0 AND z.rok <= ? ORDER BY z.rok, f.redoslijed, z.redoslijed"""
+        svi = [dict(r) for r in self.conn.execute(sql, ((danas + timedelta(days=dana)).isoformat(),))]
+        iso = danas.isoformat()
+        return [z for z in svi if z["rok"] < iso], [z for z in svi if z["rok"] >= iso]
+
+    # ------------------------------------------------------------------
+    # PLAN I PROGRAM STAŽIRANJA: stručne obveze
+    # ------------------------------------------------------------------
+    def istrazivacki_rad(self):
+        return dict(self.conn.execute("SELECT * FROM istrazivacki_rad WHERE id=1").fetchone())
+
+    def save_istrazivacki_rad(self, vrsta, tema):
+        with self.conn:
+            self.conn.execute("UPDATE istrazivacki_rad SET vrsta=?, tema=? WHERE id=1", (vrsta, tema))
+
+    def planovi(self):
+        """Planovi istraživačkog rada s brojem provedbi i vrednovanja."""
+        sql = """SELECT p.id, p.naslov, COUNT(r.id) AS provedbi, COUNT(v.id) AS vrednovanja
+                 FROM plan p LEFT JOIN provedba r ON r.plan_id = p.id LEFT JOIN vrednovanje v ON v.provedba_id = r.id
+                 WHERE p.obrisano_u IS NULL GROUP BY p.id ORDER BY p.id"""
+        return [dict(r) for r in self.conn.execute(sql)]
+
+    def get_plan(self, pid):
+        """Plan s popisom `provedbe`; svaka provedba ima `vrednovanje` (rječnik ili None)."""
+        plan = dict(self.conn.execute("SELECT * FROM plan WHERE id=?", (pid,)).fetchone(), provedbe=[])
+        sql = """SELECT r.*, v.id AS v_id, v.tekst AS v_tekst, v.uneseno AS v_uneseno
+                 FROM provedba r LEFT JOIN vrednovanje v ON v.provedba_id = r.id
+                 WHERE r.plan_id=? ORDER BY r.datum IS NULL, r.datum, r.id"""
+        for r in self.conn.execute(sql, (pid,)):
+            v = {"id": r["v_id"], "tekst": r["v_tekst"], "uneseno": r["v_uneseno"]} if r["v_id"] else None
+            plan["provedbe"].append({k: r[k] for k in ("id", "tekst", "datum", "uneseno")} | {"vrednovanje": v})
+        return plan
+
+    def save_plan(self, naslov, tekst, pid=None):
+        with self.conn:
+            if pid is None:
+                return self.conn.execute(
+                    "INSERT INTO plan(naslov,tekst,uneseno) VALUES (?,?,?)", (naslov, tekst, _now())
+                ).lastrowid
+            self.conn.execute("UPDATE plan SET naslov=?, tekst=? WHERE id=?", (naslov, tekst, pid))
+            return pid
+
+    def save_provedba(self, plan_id, tekst, datum, rid=None):
+        with self.conn:
+            if rid is None:
+                return self.conn.execute(
+                    "INSERT INTO provedba(plan_id,tekst,datum,uneseno) VALUES (?,?,?,?)",
+                    (plan_id, tekst, datum or None, _now()),
+                ).lastrowid
+            self.conn.execute("UPDATE provedba SET tekst=?, datum=? WHERE id=?", (tekst, datum or None, rid))
+            return rid
+
+    def save_vrednovanje(self, provedba_id, tekst, vid=None):
+        with self.conn:
+            if vid is None:
+                return self.conn.execute(
+                    "INSERT INTO vrednovanje(provedba_id,tekst,uneseno) VALUES (?,?,?)", (provedba_id, tekst, _now())
+                ).lastrowid
+            self.conn.execute("UPDATE vrednovanje SET tekst=? WHERE id=?", (tekst, vid))
+            return vid
+
+    def delete_plan(self, pid):
+        """Plan ide u koš; provedbe i vrednovanja ostaju vezani uz njega i vraćaju se zajedno s njim."""
+        with self.conn:
+            self.conn.execute("UPDATE plan SET obrisano_u=? WHERE id=?", (_now(), pid))
+
+    def delete_provedba(self, rid):
+        with self.conn:
+            self.conn.execute("DELETE FROM provedba WHERE id=?", (rid,))
+
+    def delete_vrednovanje(self, vid):
+        with self.conn:
+            self.conn.execute("DELETE FROM vrednovanje WHERE id=?", (vid,))
+
+    def aktivi(self):
+        sql = "SELECT * FROM strucni_aktiv WHERE obrisano_u IS NULL ORDER BY datum IS NULL, datum, id"
+        return [dict(r) for r in self.conn.execute(sql)]
+
+    def add_aktiv(self):
+        with self.conn:
+            return self.conn.execute("INSERT INTO strucni_aktiv DEFAULT VALUES").lastrowid
+
+    def save_aktiv(self, aid, d):
+        """Sprema polja iz `d`; uz Planiranje, Provedbu i Vrednovanje bilježi vrijeme kad im se tekst promijenio."""
+        staro = self.conn.execute("SELECT * FROM strucni_aktiv WHERE id=?", (aid,)).fetchone()
+        d = dict(d, **{p + "_izmjena": _now() for p in TRI_POLJA if d[p] != staro[p]})
+        with self.conn:
+            self.conn.execute(
+                f"UPDATE strucni_aktiv SET {','.join(k + '=?' for k in d)} WHERE id=?", (*d.values(), aid)
+            )
+
+    def delete_aktiv(self, aid):
+        with self.conn:
+            self.conn.execute("UPDATE strucni_aktiv SET obrisano_u=? WHERE id=?", (_now(), aid))
+
+    def restore_staz(self, vrsta, rid):
+        with self.conn:
+            self.conn.execute(f"UPDATE {KOS_STAZIRANJA[vrsta][0]} SET obrisano_u=NULL WHERE id=?", (rid,))
+
+    def purge_staz(self, vrsta, rid):
+        with self.conn:
+            self.conn.execute(
+                f"DELETE FROM {KOS_STAZIRANJA[vrsta][0]} WHERE id=? AND obrisano_u IS NOT NULL", (rid,)
+            )
+
+    def esej(self):
+        return dict(self.conn.execute("SELECT * FROM esej WHERE id=1").fetchone())
+
+    def save_esej(self, tema, tekst):
+        with self.conn:
+            self.conn.execute("UPDATE esej SET tema=?, tekst=?, izmjena=? WHERE id=1", (tema, tekst, _now()))
+
+    def literatura(self):
+        return [dict(r) for r in self.conn.execute("SELECT * FROM literatura ORDER BY id")]
+
+    def save_literatura(self, naslov, autor, godina, lid=None):
+        with self.conn:
+            if lid is None:
+                return self.conn.execute(
+                    "INSERT INTO literatura(naslov,autor,godina) VALUES (?,?,?)", (naslov, autor, godina)
+                ).lastrowid
+            self.conn.execute("UPDATE literatura SET naslov=?, autor=?, godina=? WHERE id=?", (naslov, autor, godina, lid))
+            return lid
+
+    def delete_literatura(self, lid):
+        with self.conn:
+            self.conn.execute("DELETE FROM literatura WHERE id=?", (lid,))
 
     # ------------------------------------------------------------------
     # Imena iz baze za autokompletiranje u unosu
