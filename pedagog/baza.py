@@ -100,7 +100,8 @@ CREATE TABLE IF NOT EXISTS dijete (
     roditelji_rastavljeni  INTEGER NOT NULL DEFAULT 0 CHECK (roditelji_rastavljeni IN (0,1)),
     skrbnistvo             TEXT NOT NULL DEFAULT 'oba_roditelja'
                            CHECK (skrbnistvo IN ('oba_roditelja','majka','otac','skrbnik')),
-    aktivno                INTEGER NOT NULL DEFAULT 1 CHECK (aktivno IN (0,1))
+    aktivno                INTEGER NOT NULL DEFAULT 1 CHECK (aktivno IN (0,1)),
+    napomene               TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS skrbnik (
@@ -330,6 +331,22 @@ def _oblikuj(vrijednost, oblikovanje):
     return "" if vrijednost is None else str(vrijednost)
 
 
+def pripremi_dijete(d):
+    """Provjere koje vrijede za svako dijete, upisano ručno ili uvezeno iz Excela: ime i prezime su obvezni,
+    a datum rođenja je prazan ili GGGG-MM-DD. Vraća očišćenu kopiju podataka, a za neispravne diže
+    ValueError s porukom za korisnicu."""
+    d = dict(d, ime=d["ime"].strip(), prezime=d["prezime"].strip())
+    d["datum_rodjenja"] = (d.get("datum_rodjenja") or "").strip()
+    if not d["ime"] or not d["prezime"]:
+        raise ValueError("Upišite ime i prezime djeteta.")
+    if d["datum_rodjenja"]:
+        try:
+            datetime.strptime(d["datum_rodjenja"], "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("Datum rođenja upišite kao GGGG-MM-DD.") from None
+    return d
+
+
 def _now():
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
@@ -381,6 +398,7 @@ class Store:
             raise RuntimeError("Dnevnik je oštećen: " + str(exc))
         store = cls(conn)
         store.conn.executescript(SCHEMA)  # dodaje samo ono što fali (npr. tablice iz novijih verzija)
+        store._dodaj_stupce()
         store._seed_objekti()
         store.conn.commit()
         from .migracija import prevedi_zadane_nazive
@@ -416,6 +434,13 @@ class Store:
             self.conn.close()
         except sqlite3.Error:
             pass
+
+    def _dodaj_stupce(self):
+        """Stupci dodani nakon prve verzije: CREATE TABLE IF NOT EXISTS ne mijenja tablicu koja već postoji.
+        Postojeći podaci ostaju netaknuti, a novi stupac dobiva zadanu vrijednost."""
+        stupci = {r["name"] for r in self.conn.execute("PRAGMA table_info(dijete)")}
+        if "napomene" not in stupci:
+            self.conn.execute("ALTER TABLE dijete ADD COLUMN napomene TEXT NOT NULL DEFAULT ''")
 
     def _seed_objekti(self):
         for naziv in DEFAULT_OBJEKTI:
@@ -641,9 +666,24 @@ class Store:
         ako išta ne uspije, ne sprema se ništa (prije je dijete ostajalo spremljeno, a ponovni klik
         na Spremi pravio je duplikat)."""
         with self.conn:
-            did = self._save_dijete(d, did)
-            if skrbnik is not None:
-                self._set_primarni_skrbnik(did, **skrbnik)
+            return self._save_dijete_i_skrbnika(d, did, skrbnik)
+
+    def uvezi_djecu(self, djeca):
+        """Sprema više nove djece (rječnici kao za save_dijete) u JEDNOJ transakciji: ili sva ili nijedno.
+        Svako dijete prolazi isti put kao pri ručnom unosu. Vraća popis novih id-jeva."""
+        with self.conn:
+            return [self._save_dijete_i_skrbnika(d) for d in djeca]
+
+    def ponisti_uvoz(self, ids):
+        """Uklanja upravo uvezenu djecu (kad upis baze na disk nije uspio)."""
+        with self.conn:
+            self.conn.executemany("DELETE FROM dijete WHERE id=?", [(i,) for i in ids])
+
+    def _save_dijete_i_skrbnika(self, d, did=None, skrbnik=None):
+        """Zajednički put za ručni unos i uvoz; transakciju otvara pozivatelj."""
+        did = self._save_dijete(pripremi_dijete(d), did)
+        if skrbnik is not None:
+            self._set_primarni_skrbnik(did, **skrbnik)
         return did
 
     def _save_dijete(self, d, did=None):
@@ -655,11 +695,12 @@ class Store:
             1 if d.get("ima_rjesenje") else 0,
             1 if d.get("roditelji_rastavljeni") else 0,
             d.get("skrbnistvo") or "oba_roditelja",
+            d.get("napomene") or "",
         )
         if did is None:
             return self.conn.execute(
                 "INSERT INTO dijete(ime,prezime,datum_rodjenja,skupina_id,ima_rjesenje,"
-                "roditelji_rastavljeni,skrbnistvo) VALUES (?,?,?,?,?,?,?)",
+                "roditelji_rastavljeni,skrbnistvo,napomene) VALUES (?,?,?,?,?,?,?,?)",
                 vals,
             ).lastrowid
         prev = self.conn.execute("SELECT skupina_id FROM dijete WHERE id=?", (did,)).fetchone()
@@ -670,7 +711,7 @@ class Store:
             self._cleanup()
         self.conn.execute(
             "UPDATE dijete SET ime=?,prezime=?,datum_rodjenja=?,skupina_id=?,ima_rjesenje=?,"
-            "roditelji_rastavljeni=?,skrbnistvo=? WHERE id=?",
+            "roditelji_rastavljeni=?,skrbnistvo=?,napomene=? WHERE id=?",
             vals + (did,),
         )
         return did

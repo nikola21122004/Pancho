@@ -10,6 +10,7 @@ Potreban je **Python 3.11 ili noviji** (zbog `sqlite3` serialize/deserialize).
 
 ```bash
 pip install cryptography          # obavezno (šifriranje)
+pip install openpyxl              # uvoz djece iz Excela
 pip install reportlab pypdf       # po izboru: PDF izvješća i učitavanje PDF zakona
 python ped.py
 ```
@@ -25,7 +26,8 @@ Pri prvom pokretanju izrađuje se račun (korisničko ime + lozinka od najmanje 
 | Koš za smeće | Izbrisani unosi ostaju 30 dana, zatim se trajno uklanjaju |
 | Podsjetnici | Iskočni prozor u zadano vrijeme (aplikacija mora biti otvorena), odgoda 10 min |
 | Kontakti | Imenik s pretragom |
-| Vrtić | Objekti → skupine → djeca (primarni skrbnik, rješenje) i odgojitelji/asistenti; stručni tim |
+| Vrtić | Objekti → skupine → djeca (primarni skrbnik, rješenje, napomene) i odgojitelji/asistenti; stručni tim |
+| Uvoz djece iz Excela | Cijela skupina odjednom iz `.xlsx` popisa, s pregledom prije uvoza ([upute](#uvoz-djece-iz-excela)) |
 | Baza podataka | Tablični pregled svih podataka s filterima, pretragom i sortiranjem |
 | Izvješća | Dnevno izvješće i izvješće o osobi, kao tekst ili PDF |
 | Zakoni i pravilnici | Uvoz PDF/DOCX/TXT i pretraga bez obzira na kvačice (č = c) |
@@ -33,6 +35,42 @@ Pri prvom pokretanju izrađuje se račun (korisničko ime + lozinka od najmanje 
 | Kopije | Automatska kopija (zadano svakih 60 min, čuva se zadnjih 30), ručna kopija, vraćanje, izvoz/uvoz |
 
 Prečaci: `F1` u aplikaciji prikazuje sve (npr. `Ctrl/Cmd+N` novi unos, `Ctrl/Cmd+S` PDF izvješće).
+
+## Uvoz djece iz Excela
+
+Umjesto upisivanja djece jedno po jedno, cijeli popis skupine može se uvesti iz Excel datoteke (`.xlsx`).
+
+**Kako treba izgledati tablica.** Aplikacija sama pronalazi redak zaglavlja u kojem piše IME I PREZIME, pa
+tablica ne mora početi u prvom retku ni u prvom stupcu.
+
+| Stupac | Što se uvozi |
+|---|---|
+| IME I PREZIME | Prvo prezime, zatim ime (npr. „Horvat Ana“). Prva riječ je prezime, ostatak je ime. |
+| DATUM ROĐENJA | Datum kao tekst (`01.03.2024.` ili `01.03.2024`) ili pravi Excel datum |
+| NAPOMENE | Slobodan tekst, sprema se točno kako piše |
+
+Ostali stupci (npr. RB) i prazni redci se preskaču.
+
+**Postupak**
+
+1. Otvorite **Vrtić** i na kartici **Djeca** kliknite **Uvezi djecu iz Excela**.
+2. Odaberite vrtić, zatim skupinu.
+3. Kliknite **Odaberi datoteku** i odaberite popis.
+4. Pregledajte djecu. Klikom na kućicu redak se uključuje ili isključuje, a dvoklikom na podatak možete ga
+   ispraviti. Posebno provjerite djecu s dvostrukim prezimenom, jer se druga riječ prezimena učita kao ime.
+5. Kliknite **Uvezi**. Na kraju se prikazuje koliko je djece uvezeno, koliko preskočeno i zašto.
+
+**Što znače boje u pregledu**
+
+| Boja | Značenje |
+|---|---|
+| Crvena | Datum nije ispravan. Ispravite ga ili isključite redak, inače uvoz nije moguć. |
+| Žuta | Duplikat: isto dijete (ime, prezime i datum rođenja) već je u skupini ili se ponavlja u datoteci. Ne uvozi se osim ako ga sami uključite. |
+| Ljubičasta | Nedostaje ime ili prezime. Redak se preskače dok ga ne dopunite. |
+
+Dijete bez upisanog datuma rođenja može se uvesti, kao i pri ručnom unosu. Roditelji, skrbništvo i rješenje
+nisu u Excelu, pa dobivaju početne vrijednosti. Uredite ih dvoklikom na dijete. Uvoz se sprema u cijelosti ili
+nikako: ako se dogodi greška, nijedno dijete nije dodano.
 
 ## Gdje su podaci
 
@@ -80,14 +118,21 @@ pedagog/
   kanta.py              koš za smeće
   kontakti.py           imenik
   vrtic.py              objekti, skupine, djeca, osoblje, stručni tim
+  uvoz_djece.py         uvoz djece iz Excela (čitanje, pregled, spremanje)
   pregled.py            tablični pregled baze
   izvjestaji.py         tekstualna i PDF izvješća
   zakoni.py             uvoz i pretraga zakona
   pomocne.py            pomoćne funkcije (tekst, datumi, otvaranje datoteka)
+testovi/
+  test_uvoz_djece.py    provjera uvoza (python -m unittest discover testovi)
+  popis_djece.xlsx      primjer popisa s izmišljenom djecom
 ```
 
 ## Razvoj
 
+- Prije izrade .exe datoteke PyInstallerom paket `openpyxl` mora biti instaliran u istom Pythonu
+  (`python -m pip install openpyxl`). PyInstaller ga tada uključuje sam, bez dodatnih opcija. Ako nije
+  instaliran, build prolazi bez greške, ali uvoz iz Excela u aplikaciji neće raditi.
 - Nema vanjskih ovisnosti osim gore navedenih; sučelje je Tkinter.
 - Popis pregledanih i ispravljenih bagova: [PROMJENE.md](PROMJENE.md).
 - Podaci (`*.pedb`, ključevi) su u `.gitignore` i nikad se ne komitiraju.

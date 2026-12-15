@@ -2,11 +2,11 @@
 
 import sqlite3
 import tkinter as tk
-from datetime import datetime
 from tkinter import messagebox, ttk
 
-from .baza import SKRBNISTVO, SRODSTVO, ULOGE_OSOBLJA, ULOGE_TIMA, VRSTE_SKUPINE
+from .baza import SKRBNISTVO, SRODSTVO, ULOGE_OSOBLJA, ULOGE_TIMA, VRSTE_SKUPINE, pripremi_dijete
 from .config import BG, CARD, TEXT
+from .uvoz_djece import UvozDjeceWindow
 
 
 # Redoslijed rada: odaberite objekt -> vidite njegove skupine (koje sami upisujete) ->
@@ -158,6 +158,7 @@ class VrticWindow(tk.Toplevel):
         self.app.btn(bar, "+ Dijete", lambda: self.kid_dialog(), "#cde9dc")
         self.app.btn(bar, "Uredi", self.edit_kid)
         self.app.btn(bar, "Izbriši", self.delete_kid, "#fcdce1")
+        self.app.btn(bar, "Uvezi djecu iz Excela", self.import_kids, "#c4dfe5")
         f.pack(fill="both", expand=True, padx=8, pady=6)
         self.kid_tree.bind("<Double-1>", lambda e: self.edit_kid())
 
@@ -382,17 +383,18 @@ class VrticWindow(tk.Toplevel):
         self._combo(d, 10, "Srodstvo", v["s_srodstvo"], list(SRODSTVO.values()))
         self._field(d, 11, "Telefon", v["s_tel"])
         self._field(d, 12, "E-mail", v["s_mail"])
+        tk.Label(d, text="Napomene", bg=BG, fg=TEXT).grid(row=13, column=0, sticky="nw", padx=(0, 12), pady=(12, 5))
+        napomene = tk.Text(d, width=34, height=3, wrap="word", relief="flat", bg=CARD, fg=TEXT, font=("Segoe UI", 10))
+        napomene.insert("1.0", cur.get("napomene") or "")
+        napomene.grid(row=13, column=1, sticky="ew", pady=(12, 5))
 
         def ok():
-            ime, prezime = v["ime"].get().strip(), v["prezime"].get().strip()
-            if not ime or not prezime:
-                return messagebox.showerror("Vrtić", "Upišite ime i prezime djeteta.", parent=d)
-            rodjen = v["rodjen"].get().strip()
-            if rodjen:
-                try:
-                    datetime.strptime(rodjen, "%Y-%m-%d")
-                except ValueError:
-                    return messagebox.showerror("Vrtić", "Datum rođenja upišite kao GGGG-MM-DD.", parent=d)
+            try:
+                osnovno = pripremi_dijete(
+                    {"ime": v["ime"].get(), "prezime": v["prezime"].get(), "datum_rodjenja": v["rodjen"].get()}
+                )
+            except ValueError as exc:
+                return messagebox.showerror("Vrtić", str(exc), parent=d)
             new_grp = next((g["id"] for g in groups if labels[g["id"]] == v["grupa"].get()), self.grp_id)
             if did and db.has_asistent(did):
                 if new_grp != cur.get("skupina_id"):
@@ -407,13 +409,12 @@ class VrticWindow(tk.Toplevel):
                 # dijete i skrbnik spremaju se zajedno (jedna transakcija)
                 db.save_dijete(
                     {
-                        "ime": ime,
-                        "prezime": prezime,
-                        "datum_rodjenja": rodjen,
+                        **osnovno,
                         "skupina_id": new_grp,
                         "ima_rjesenje": v["rjesenje"].get(),
                         "roditelji_rastavljeni": v["rastavljeni"].get(),
                         "skrbnistvo": _key_of(SKRBNISTVO, v["skrbnistvo"].get(), "oba_roditelja"),
+                        "napomene": napomene.get("1.0", "end-1c"),
                     },
                     did,
                     skrbnik={
@@ -431,11 +432,25 @@ class VrticWindow(tk.Toplevel):
                 d.destroy()
 
         bf = tk.Frame(d, bg=BG)
-        bf.grid(row=13, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        bf.grid(row=14, column=0, columnspan=2, sticky="e", pady=(12, 0))
         self.app.btn(bf, "Spremi", ok, "#cde9dc")
         self.app.btn(bf, "Odustani", d.destroy, "#fcdce1")
         d.bind("<Control-Return>", lambda e: ok())
+        # u polju za napomene: Ctrl+Enter sprema bez dodavanja novog retka, Tab ide dalje
+        napomene.bind("<Control-Return>", lambda e: ok() or "break")
+        napomene.bind("<Tab>", lambda e: e.widget.tk_focusNext().focus_set() or "break")
         first.focus_set()
+
+    def import_kids(self):
+        if not self.app.db.sve_skupine():
+            return messagebox.showinfo("Vrtić", "Prvo dodajte barem jednu skupinu.", parent=self)
+        UvozDjeceWindow(self)
+
+    def show_group(self, objekt_id, skupina_id):
+        """Prelazi na zadanu skupinu i osvježava prikaz."""
+        self.obj_id, self.grp_id = objekt_id, skupina_id
+        self.obj_tree.selection_set(str(objekt_id))
+        self.refresh_groups()
 
     def edit_kid(self):
         i = self._sel(self.kid_tree)
@@ -566,9 +581,7 @@ class VrticWindow(tk.Toplevel):
                 return messagebox.showerror("Vrtić", _db_error_text(exc), parent=d)
             if self._commit(d):
                 # prozor prelazi na skupinu u koju je osoba dodana
-                self.obj_id, self.grp_id = objekti[objekt.get()], gid
-                self.obj_tree.selection_set(str(self.obj_id))
-                self.refresh_groups()
+                self.show_group(objekti[objekt.get()], gid)
                 d.destroy()
 
         bf = tk.Frame(d, bg=BG)
