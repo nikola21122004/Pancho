@@ -18,6 +18,7 @@ from .pregled import PregledWindow
 from .sesija import SesijaMixin
 from .sigurnost import setup_or_login
 from .staziranje import StaziranjeWindow
+from .tipkovnica import ispravi_unos
 from .unos import UnosMixin
 from .vrtic import VrticWindow
 from .zakoni import LawsWindow
@@ -44,10 +45,11 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
     # Pravi prozor: učitava podatke, postavlja stil, gradi izgled i prikazuje unose.
     def __init__(self):
         super().__init__()
-        self.title("Pedagog asistent")
+        self.title("Pancho")
         self.geometry("1240x640")
         self.configure(bg=BG)
         self.withdraw()
+        ispravi_unos(self)  # prije prijave, jer i lozinka može imati č, ć, đ
         self.locked = False
         self.db = None
         try:
@@ -180,7 +182,7 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
     # Gradi izgled glavnog prozora, odozgo prema dolje.
     def build(self):
         # Naslov aplikacije i datum koji je trenutno otvoren
-        tk.Label(self, text="Pedagog asistent", bg=BG, fg=TEXT, font=("Segoe UI", 20, "bold")).pack(pady=(14, 2))
+        tk.Label(self, text="Pancho", bg=BG, fg=TEXT, font=("Segoe UI", 20, "bold")).pack(pady=(14, 2))
         self.day_lbl = tk.Label(self, bg=BG, fg=TEXT, font=("Segoe UI", 12))
         self.day_lbl.pack()
 
@@ -387,7 +389,7 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
         path = filedialog.asksaveasfilename(
             defaultextension=".pdf",
             filetypes=[("PDF", "*.pdf")],
-            initialfile=f"Pedagog_Asistent_{day}.pdf",
+            initialfile=f"Pancho_{day}.pdf",
             title="Spremi dnevno izvješće",
         )
         if not path:

@@ -26,6 +26,7 @@ from .config import (
     int_setting,
     read_app_settings,
 )
+from .tipkovnica import krivo_upisano
 
 # Za šifriranje je potreban paket:  pip install cryptography
 try:
@@ -141,7 +142,8 @@ def skloni_stari_racun():
 
 def isto_ime(a, b):
     """Ime je samo oznaka lokalnog računa (podatke štiti lozinka), pa velika i mala slova nisu važna."""
-    return (a or "").strip().casefold() == (b or "").strip().casefold()
+    a, b = (krivo_upisano((x or "").strip()).casefold() for x in (a, b))  # i uz krivo upisano č, ć, đ
+    return a == b
 
 
 def _write_security(obj):
@@ -189,10 +191,19 @@ def _wrap_for_recovery(data_key, recovery_key):
     return {"recovery_salt": _b64(salt), "recovery_wrapped_key": Fernet(derived).encrypt(data_key).decode("ascii")}
 
 
+def _otkljucaj(security, password):
+    """Ključ izveden iz lozinke, ili None ako je pogrešna. Lozinka s č, ć, đ postavljena dok je Tk na Windowsu krivo
+    čitao ta slova spremljena je kao è, æ, ð, pa se proba i taj oblik (vidi tipkovnica.py)."""
+    for oblik in dict.fromkeys((password, krivo_upisano(password))):
+        derived = _password_key(oblik, base64.b64decode(security["salt"]))
+        if secrets.compare_digest(hashlib.sha256(derived).hexdigest(), security.get("password_verifier", "")):
+            return derived
+    return None
+
+
 def verify_password(security, password):
     try:
-        derived = _password_key(password, base64.b64decode(security["salt"]))
-        return secrets.compare_digest(hashlib.sha256(derived).hexdigest(), security.get("password_verifier", ""))
+        return _otkljucaj(security, password) is not None
     except Exception:
         return False
 
@@ -416,7 +427,7 @@ def setup_or_login(parent, prazan_dnevnik=False):
     security = _read_security()
     result = {"fernet": None, "username": None, "data_key": None}
     w = tk.Toplevel(parent)
-    w.title("Pedagog asistent – prijava")
+    w.title("Pancho – prijava")
     w.configure(bg=BG, padx=28, pady=24)
     w.resizable(False, False)
     w.protocol("WM_DELETE_WINDOW", lambda: (result.update(fernet=None), w.destroy()))
@@ -424,7 +435,7 @@ def setup_or_login(parent, prazan_dnevnik=False):
 
     first_run = security is None
     failed_attempts = {"count": 0, "blocked_until": 0.0}
-    title = "Izrada računa" if first_run else "Prijava u Pedagog asistent"
+    title = "Izrada računa" if first_run else "Prijava u Pancho"
     tk.Label(w, text=title, bg=BG, fg=TEXT, font=("Segoe UI", 17, "bold")).grid(
         row=0, column=0, columnspan=2, pady=(0, 16)
     )
@@ -494,13 +505,10 @@ def setup_or_login(parent, prazan_dnevnik=False):
                     finally:
                         prazan.close()
             else:
-                salt = base64.b64decode(security["salt"])
-                derived = _password_key(pw, salt)
-                expected = security.get("password_verifier", "")
-                password_ok = secrets.compare_digest(hashlib.sha256(derived).hexdigest(), expected)
+                derived = _otkljucaj(security, pw)
                 # Pogrešno korisničko ime broji se kao neuspjeli pokušaj, isto kao pogrešna lozinka
                 # (prije se nije brojalo, pa se blokada mogla zaobići).
-                if not isto_ime(u, security["username"]) or not password_ok:
+                if not isto_ime(u, security["username"]) or derived is None:
                     failed_attempts["count"] += 1
                     limit = int_setting(settings, "failed_attempt_limit", 5, 3)
                     if failed_attempts["count"] >= limit:

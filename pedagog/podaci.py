@@ -146,7 +146,7 @@ class PodaciMixin:
         path = filedialog.asksaveasfilename(
             parent=self,
             title="Spremi nešifrirani izvoz",
-            initialfile=f"Pedagog_Asistent_NESIFRIRANO_{datetime.now():%Y-%m-%d}.json",
+            initialfile=f"Pancho_NESIFRIRANO_{datetime.now():%Y-%m-%d}.json",
             defaultextension=".json",
             filetypes=[("Nešifrirani izvoz", "*.json")],
         )
@@ -281,7 +281,7 @@ class PodaciMixin:
         if not folder:
             return
         stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        backup_dir = os.path.join(folder, f"Pedagog_Asistent_backup_{stamp}")
+        backup_dir = os.path.join(folder, f"Pancho_backup_{stamp}")
         copied = []
         try:
             self.save()  # u kopiju ide najnovije stanje
@@ -307,7 +307,7 @@ class PodaciMixin:
     def restore_data(self):
         path = filedialog.askopenfilename(
             title="Odaberite šifriranu sigurnosnu kopiju",
-            filetypes=[("Šifrirani podaci Pedagog asistenta", ("*.pedb", "*.ped")), ("Sve datoteke", "*.*")],
+            filetypes=[("Šifrirani podaci aplikacije Pancho", ("*.pedb", "*.ped")), ("Sve datoteke", "*.*")],
             parent=self,
         )
         if not path:

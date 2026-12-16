@@ -17,6 +17,7 @@ def _app_data_dir():
         base = os.path.join(home, "Library", "Application Support")
     else:
         base = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+    # Aplikacija se sada zove Pancho, ali mapa zadržava staro ime: inače se postojeći dnevnik ne bi našao.
     return os.path.join(base, "PedagogAsistent")
 
 

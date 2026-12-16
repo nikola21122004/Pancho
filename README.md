@@ -1,4 +1,4 @@
-# Pedagog asistent
+# Pancho
 
 Desktop aplikacija za stručnu suradnicu (pedagoginju) u vrtiću: dnevnik rada, podsjetnici, kontakti,
 evidencija objekata, skupina, djece i osoblja te pretraga zakona i pravilnika. Svi osobni podaci čuvaju se
@@ -193,10 +193,12 @@ pedagog/
   izvjestaji.py         tekstualna i PDF izvješća
   zakoni.py             uvoz i pretraga zakona
   pomocne.py            pomoćne funkcije (tekst, datumi, otvaranje datoteka)
+  tipkovnica.py         ispravka upisa č, ć, đ na Windowsu
 testovi/
   test_uvoz_djece.py    provjera uvoza (python -m unittest discover testovi)
   test_staziranje.py    provjera plana stažiranja
   test_prijava.py       provjera prijave
+  test_tipkovnica.py    provjera upisa č, ć, đ
   test_nesifrirani_izvoz.py  provjera nešifriranog izvoza i vraćanja
   popis_djece.xlsx      primjer popisa s izmišljenom djecom
 ```
@@ -204,11 +206,10 @@ testovi/
 ## Razvoj
 
 - Windows `.exe` izrađuje GitHub nakon svakog slanja izmjena koda na `main` (ili ručno: Actions → Windows exe →
-  Run workflow). Preuzimanje: Actions → zadnje pokretanje → Artifacts → `PedagogAsistent-Windows`.
+  Run workflow). Preuzimanje: Actions → zadnje pokretanje → Artifacts → `Pancho-Windows`.
 - Kod ručne izrade: prije izrade .exe datoteke PyInstallerom paket `openpyxl` mora biti instaliran u istom Pythonu
   (`python -m pip install openpyxl`). PyInstaller ga tada uključuje sam, bez dodatnih opcija. Ako nije
   instaliran, build prolazi bez greške, ali uvoz iz Excela u aplikaciji neće raditi.
 - Nema vanjskih ovisnosti osim gore navedenih; sučelje je Tkinter.
 - Popis pregledanih i ispravljenih bagova: [PROMJENE.md](PROMJENE.md).
 - Podaci (`*.pedb`, ključevi) su u `.gitignore` i nikad se ne komitiraju.
-# Pancho

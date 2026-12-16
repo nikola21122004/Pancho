@@ -1,4 +1,4 @@
-"""Pedagog Asistent – dnevnik rada i evidencija vrtića.
+"""Pancho – dnevnik rada i evidencija vrtića.
 
 Pokretanje:  python ped.py
 Potrebno:    Python 3.11+,  pip install cryptography openpyxl reportlab pypdf   (svi osim cryptography su po izboru)

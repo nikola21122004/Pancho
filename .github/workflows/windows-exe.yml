@@ -1,4 +1,4 @@
-# Izrađuje PedagogAsistent.exe na Windows računalu GitHuba (PyInstaller ne može napraviti .exe na Macu).
+# Izrađuje Pancho.exe na Windows računalu GitHuba (PyInstaller ne može napraviti .exe na Macu).
 # Gotova datoteka: GitHub → Actions → zadnje pokretanje → Artifacts.
 name: Windows exe
 
@@ -28,24 +28,24 @@ jobs:
         run: python -m unittest discover testovi
 
       - name: Izrada
-        run: python -m PyInstaller --noconfirm --onefile --windowed --icon pancho.ico --name PedagogAsistent ped.py
+        run: python -m PyInstaller --noconfirm --onefile --windowed --icon pancho.ico --name Pancho ped.py
 
       - name: Provjera da se aplikacija otvara
         shell: pwsh
         run: |
-          Start-Process dist\PedagogAsistent.exe
+          Start-Process dist\Pancho.exe
           $naslov = $null
           foreach ($i in 1..30) {
             Start-Sleep 2
-            $naslov = (Get-Process PedagogAsistent -ErrorAction SilentlyContinue).MainWindowTitle | Where-Object { $_ }
+            $naslov = (Get-Process Pancho -ErrorAction SilentlyContinue).MainWindowTitle | Where-Object { $_ }
             if ($naslov) { break }
           }
           Write-Host "Naslov prozora: $naslov"
-          Get-Process PedagogAsistent -ErrorAction SilentlyContinue | Stop-Process -Force
-          if ("$naslov" -notlike "Pedagog asistent*") { throw "Prozor za prijavu se nije otvorio." }
+          Get-Process Pancho -ErrorAction SilentlyContinue | Stop-Process -Force
+          if ("$naslov" -notlike "Pancho*") { throw "Prozor za prijavu se nije otvorio." }
 
       - uses: actions/upload-artifact@v7
         with:
-          name: PedagogAsistent-Windows
-          path: dist/PedagogAsistent.exe
+          name: Pancho-Windows
+          path: dist/Pancho.exe
           if-no-files-found: error

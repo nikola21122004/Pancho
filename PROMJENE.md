@@ -82,3 +82,15 @@ Svih 17 modula pročitano je red po red. Ispod je svaka promjena: gdje, što je 
 - U ključu za oporavak `0` i `8` čitaju se kao `O` i `B` (ta se dva znaka u ključu nikad ne pojavljuju).
 - Novi gumb na prijavi **Nemam ni lozinku ni ključ**: objašnjava mogućnosti, sklanja stari račun u podmapu `StariRacun_…` (ništa se ne briše; ako premještanje ne uspije, sve se vraća) i otvara izradu novog računa.
 - Testovi: `testovi/test_prijava.py`.
+
+## Novo ime: Pancho (16. 12. 2026.)
+
+- Aplikacija se zove **Pancho**: prozori, `Pancho.exe` i nazivi izvezenih datoteka.
+- Mapa s podacima (`PedagogAsistent`) i datoteke u njoj namjerno zadržavaju staro ime, da se postojeći dnevnik i dalje nalazi. Stariji izvozi i kopije otvaraju se kao i prije.
+
+## Slova č, ć, đ na Windowsu (16. 12. 2026.)
+
+- `tipkovnica.py` (novo) – biblioteka Tk na Windowsu ponekad krivo pročita tipkovnicu, pa se umjesto č, ć, đ upiše è, æ, ð. Znak se sada ispravlja prije upisa u svako polje.
+- `sigurnost.py` – lozinka s č, ć, đ postavljena uz tu grešku i dalje vrijedi: pri prijavi se proba i krivo upisani oblik.
+- Tekst koji je već krivo spremljen ne mijenja se sam.
+- Testovi: `testovi/test_tipkovnica.py` (na Windowsu šalje prave pritiske tipki hrvatskog rasporeda).
