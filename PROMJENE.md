@@ -93,4 +93,4 @@ Svih 17 modula pročitano je red po red. Ispod je svaka promjena: gdje, što je 
 - `tipkovnica.py` (novo) – biblioteka Tk na Windowsu ponekad krivo pročita tipkovnicu, pa se umjesto č, ć, đ upiše è, æ, ð. Znak se sada ispravlja prije upisa u svako polje.
 - `sigurnost.py` – lozinka s č, ć, đ postavljena uz tu grešku i dalje vrijedi: pri prijavi se proba i krivo upisani oblik.
 - Tekst koji je već krivo spremljen ne mijenja se sam.
-- Testovi: `testovi/test_tipkovnica.py` (na Windowsu šalje prave pritiske tipki hrvatskog rasporeda).
+- Testovi: `testovi/test_tipkovnica.py` (na Windowsu šalje slova poljima kao sam Windows, uz namjerno izazvanu grešku).

@@ -62,7 +62,7 @@ class PoljaTest(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "win32", "prava tipkovnica samo na Windowsu")
     def test_hrvatska_tipkovnica(self):
-        """Šalje pritiske tipki kao Windows, uz grešku Tk-a izazvanu namjerno (kodna stranica 1252)."""
+        """Šalje slova kao Windows, uz grešku Tk-a izazvanu namjerno (kodna stranica 1252)."""
         import ctypes
 
         u = ctypes.windll.user32
@@ -71,29 +71,40 @@ class PoljaTest(unittest.TestCase):
         u.SendMessageW.argtypes = u.PostMessageW.argtypes = (
             ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t,
         )  # fmt: skip
-        u.ActivateKeyboardLayout(u.LoadKeyboardLayoutW("0000041A", 1), 0)
-        self.assertEqual(t.kodna_stranica(), "cp1250")
+        hrvatski = u.LoadKeyboardLayoutW("0000041A", 1)
+        stranice = set()
 
-        def upisi(polje):
+        def upisi(polje, kvar=True):
             polje.pack()
             self.root.update()
             polje.focus_force()
             self.root.update()
-            u.SendMessageW(polje.winfo_id(), 0x0051, 0, 0)  # WM_INPUTLANGCHANGE, ANSI_CHARSET -> Tk čita cp1252
-            for sken in (0x27, 0x28, 0x1B, 0x1A, 0x2B):  # tipke č ć đ š ž
-                vk = u.MapVirtualKeyW(sken, 1)
-                u.PostMessageW(polje.winfo_id(), 0x0100, vk, 1 | sken << 16)
-                u.PostMessageW(polje.winfo_id(), 0x0101, vk, 1 | sken << 16 | 0xC0000000)
+            u.ActivateKeyboardLayout(hrvatski, 0)  # tek sada: promjena fokusa vraća zadani raspored
+            self.root.update()
+            if kvar:
+                u.SendMessageW(polje.winfo_id(), 0x0051, 0, 0)  # WM_INPUTLANGCHANGE, ANSI_CHARSET -> Tk čita cp1252
+            for slovo in "čćđšž":
+                # Tipka bez svojeg znaka i odmah za njom znak, kao što ih Windows šalje. Znak se ne dobiva iz
+                # rasporeda jer ga računalo na kojem se test izvodi ne mora imati instaliranog.
+                u.PostMessageW(polje.winfo_id(), 0x0100, 0xE8, 1)  # WM_KEYDOWN
+                u.PostMessageW(polje.winfo_id(), 0x0102, ord(slovo), 1)  # WM_CHAR
+                u.PostMessageW(polje.winfo_id(), 0x0101, 0xE8, 1 | 0xC0000000)  # WM_KEYUP
                 for _ in range(5):
                     self.root.update()
                     time.sleep(0.01)
+            stranice.add(t.kodna_stranica())
             return polje.get("1.0", "end-1c") if isinstance(polje, tk.Text) else polje.get()
 
-        ocekivano = sorted("čćđšž")
-        self.assertEqual(sorted(upisi(tk.Entry(self.root))), sorted("èæðšž"), "greška Tk-a nije izazvana")
+        nalaz = {"bez kvara": upisi(tk.Entry(self.root), kvar=False), "kvar": upisi(tk.Entry(self.root))}
         t.ispravi_unos(self.root)
         for vrsta in (tk.Entry, tk.Text, ttk.Entry, ttk.Combobox):
-            self.assertEqual(sorted(upisi(vrsta(self.root))), ocekivano, vrsta)
+            nalaz[vrsta.__module__ + "." + vrsta.__name__] = upisi(vrsta(self.root))
+        opis = f"{ascii(nalaz)}, {stranice}, ACP {ctypes.windll.kernel32.GetACP()}, "
+        opis += f"Tk {self.root.tk.call('info', 'patchlevel')}"
+        self.assertEqual(stranice, {"cp1250"}, opis)
+        self.assertEqual(nalaz.pop("bez kvara"), "čćđšž", opis)
+        self.assertEqual(nalaz.pop("kvar"), "èæðšž", "greška Tk-a nije izazvana: " + opis)
+        self.assertEqual(set(nalaz.values()), {"čćđšž"}, opis)
 
 
 if __name__ == "__main__":
