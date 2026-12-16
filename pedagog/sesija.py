@@ -119,7 +119,12 @@ class SesijaMixin:
             self.db = None  # podaci se brišu iz memorije; učitavaju se tek nakon prijave
             gc.collect()
             self.withdraw()
-            fernet, username, data_key = setup_or_login(self)
+            try:
+                fernet, username, data_key = setup_or_login(self)
+            except Exception as exc:  # glavni prozor je skriven: bez ovoga bi aplikacija ostala nevidljiva
+                messagebox.showerror("Sigurnost", str(exc), parent=self)
+                self.destroy()
+                return
             if fernet is None:
                 self.destroy()
                 return

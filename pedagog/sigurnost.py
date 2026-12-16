@@ -6,11 +6,23 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sys
 import tkinter as tk
+from datetime import datetime
 from tkinter import messagebox
 
-from .config import BG, CARD, MIN_PASSWORD_LEN, SECURITY_FILE, TEXT, int_setting, read_app_settings
+from .config import (
+    AUTO_BACKUP_DIR,
+    BG,
+    CARD,
+    DB_FILE,
+    MIN_PASSWORD_LEN,
+    SECURITY_FILE,
+    TEXT,
+    int_setting,
+    read_app_settings,
+)
 
 # Za šifriranje je potreban paket:  pip install cryptography
 try:
@@ -37,6 +49,63 @@ def _read_security():
         return json.load(f)
 
 
+def _ispravna_sigurnost(putanja):
+    """Je li datoteka čitljiva i ima li sve što je potrebno za prijavu."""
+    try:
+        with open(putanja, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and all(
+        isinstance(data.get(k), str) for k in ("username", "salt", "password_verifier", "wrapped_data_key")
+    )
+
+
+def osiguraj_sigurnosnu_datoteku():
+    """Poziva se prije prijave. Ako je sigurnosna datoteka oštećena, ili je nema a dnevnik postoji, vraća zadnju
+    ispravnu iz automatskih kopija (ključ podataka se ne mijenja, pa ona otvara dnevnik). Vraća True ako je vraćena.
+
+    Novi račun se tada ne smije ponuditi: dobio bi novi ključ, a postojeći dnevnik se njime ne može otvoriti."""
+    postoji = os.path.exists(SECURITY_FILE)
+    if postoji:
+        try:
+            with open(SECURITY_FILE, "rb"):
+                pass
+        except OSError as exc:  # npr. antivirus drži datoteku: nije oštećena, pa se ne dira
+            raise RuntimeError(f"Podatke za prijavu trenutno nije moguće pročitati. Pokušajte ponovno.\n\n{exc}") from None
+        if _ispravna_sigurnost(SECURITY_FILE):
+            return False
+    elif not os.path.exists(DB_FILE):
+        return False  # prvo pokretanje
+    ime = os.path.basename(SECURITY_FILE)
+    try:
+        kopije = sorted((x for x in os.listdir(AUTO_BACKUP_DIR) if x.endswith("_" + ime)), reverse=True)
+    except OSError:
+        kopije = []
+    for kopija in kopije:  # vremenska oznaka je na početku imena, pa je prva najnovija
+        putanja = os.path.join(AUTO_BACKUP_DIR, kopija)
+        if not _ispravna_sigurnost(putanja):
+            continue
+        try:
+            if postoji:
+                shutil.copy2(SECURITY_FILE, f"{SECURITY_FILE}.osteceno_{datetime.now():%Y%m%d_%H%M%S}.bak")
+            shutil.copy2(putanja, SECURITY_FILE + ".tmp")
+            os.replace(SECURITY_FILE + ".tmp", SECURITY_FILE)
+        except OSError as exc:
+            raise RuntimeError(f"Podatke za prijavu nije moguće vratiti iz kopije.\n\n{exc}") from None
+        return True
+    raise RuntimeError(
+        f"Datoteka s podacima za prijavu {'je oštećena' if postoji else 'nedostaje'}, a ispravne automatske kopije nema.\n\n"
+        f"Vaš dnevnik nije izbrisan. Iz ručne sigurnosne kopije vratite datoteku\n{ime}\nu mapu\n"
+        f"{os.path.dirname(SECURITY_FILE)}\npa ponovno pokrenite aplikaciju."
+    )
+
+
+def isto_ime(a, b):
+    """Ime je samo oznaka lokalnog računa (podatke štiti lozinka), pa velika i mala slova nisu važna."""
+    return (a or "").strip().casefold() == (b or "").strip().casefold()
+
+
 def _write_security(obj):
     tmp = SECURITY_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -60,7 +129,8 @@ def new_recovery_key():
 
 
 def _clean_recovery_key(text):
-    return re.sub(r"[^A-Z2-7]", "", (text or "").upper())
+    # 0 i 8 se u ključu nikad ne pojavljuju: prepisani su krivo umjesto O i B
+    return re.sub(r"[^A-Z2-7]", "", (text or "").upper().replace("0", "O").replace("8", "B"))
 
 
 def _wrap_for_password(data_key, password):
@@ -228,6 +298,13 @@ def recovery_reset_dialog(parent, security):
 def setup_or_login(parent):
     """Prikaže login/setup. Vraća (Fernet, korisničko ime, ključ za podatke); Fernet je None ako je prijava otkazana."""
     _require_crypto()
+    if osiguraj_sigurnosnu_datoteku():
+        messagebox.showwarning(
+            "Prijava",
+            "Podaci za prijavu bili su oštećeni ili su nedostajali, pa su vraćeni iz automatske kopije.\n\n"
+            "Ako ste nedavno mijenjali lozinku, možda vrijedi prethodna.",
+            parent=parent,
+        )
     security = _read_security()
     result = {"fernet": None, "username": None, "data_key": None}
     w = tk.Toplevel(parent)
@@ -244,7 +321,7 @@ def setup_or_login(parent):
         row=0, column=0, columnspan=2, pady=(0, 16)
     )
     tk.Label(w, text="Korisničko ime", bg=BG, fg=TEXT).grid(row=1, column=0, sticky="w", pady=5)
-    username = tk.StringVar(value="admin" if first_run else "")
+    username = tk.StringVar(value="admin" if first_run else security["username"])
     tk.Entry(w, textvariable=username, width=30, relief="flat").grid(row=1, column=1, pady=5)
     tk.Label(w, text="Lozinka", bg=BG, fg=TEXT).grid(row=2, column=0, sticky="w", pady=5)
     password = tk.StringVar()
@@ -253,12 +330,23 @@ def setup_or_login(parent):
     confirm = tk.StringVar()
     if first_run:
         tk.Label(w, text="Potvrdite lozinku", bg=BG, fg=TEXT).grid(row=3, column=0, sticky="w", pady=5)
-        tk.Entry(w, textvariable=confirm, width=30, show="•", relief="flat").grid(row=3, column=1, pady=5)
+        ce = tk.Entry(w, textvariable=confirm, width=30, show="•", relief="flat")
+        ce.grid(row=3, column=1, pady=5)
         note = "Ovo je glavni lokalni račun. Lozinka se ne sprema kao čitljiv tekst."
-        button_row = 4
+        button_row = 5
     else:
         note = "Vaš dnevnik je šifriran. Za pristup podacima unesite ispravnu lozinku."
-        button_row = 3
+        button_row = 4
+    # Krivi raspored tipkovnice (Y/Z, kvačice) i Caps Lock ne vide se iza točkica.
+    vidljivo = tk.BooleanVar(value=False)
+
+    def prikazi_lozinku():
+        for polje in (pe, ce) if first_run else (pe,):
+            polje.config(show="" if vidljivo.get() else "•")
+
+    tk.Checkbutton(
+        w, text="Prikaži lozinku", variable=vidljivo, command=prikazi_lozinku, bg=BG, fg=TEXT, activebackground=BG
+    ).grid(row=button_row - 1, column=1, sticky="w")
     tk.Label(w, text=note, bg=BG, fg="#806b79", wraplength=390, justify="left").grid(
         row=button_row, column=0, columnspan=2, pady=(10, 12)
     )
@@ -274,7 +362,9 @@ def setup_or_login(parent):
                 "Privremeno zaključano", f"Previše neuspjelih pokušaja. Pokušajte ponovno za {left} s.", parent=w
             )
         u, pw = username.get().strip(), password.get()
-        if not u or len(pw) < MIN_PASSWORD_LEN:
+        if not first_run and (not u or not pw):
+            return messagebox.showerror("Prijava", "Unesite korisničko ime i lozinku.", parent=w)
+        if first_run and (not u or len(pw) < MIN_PASSWORD_LEN):
             return messagebox.showerror(
                 "Prijava", f"Unesite korisničko ime i lozinku od najmanje {MIN_PASSWORD_LEN} znakova.", parent=w
             )
@@ -296,7 +386,7 @@ def setup_or_login(parent):
                 password_ok = secrets.compare_digest(hashlib.sha256(derived).hexdigest(), expected)
                 # Pogrešno korisničko ime broji se kao neuspjeli pokušaj, isto kao pogrešna lozinka
                 # (prije se nije brojalo, pa se blokada mogla zaobići).
-                if u != security.get("username") or not password_ok:
+                if not isto_ime(u, security["username"]) or not password_ok:
                     failed_attempts["count"] += 1
                     limit = int_setting(settings, "failed_attempt_limit", 5, 3)
                     if failed_attempts["count"] >= limit:
@@ -304,11 +394,19 @@ def setup_or_login(parent):
                             settings, "lockout_seconds", 30, 10
                         )
                         failed_attempts["count"] = 0
-                    return messagebox.showerror("Prijava", "Korisničko ime ili lozinka nisu ispravni.", parent=w)
+                        dalje = "Previše neuspjelih pokušaja: prijava je nakratko blokirana."
+                    else:
+                        dalje = f"Preostalo pokušaja prije kratke blokade: {limit - failed_attempts['count']}"
+                    return messagebox.showerror(
+                        "Prijava",
+                        "Korisničko ime ili lozinka nisu ispravni.\n\nUključite „Prikaži lozinku” i provjerite Caps Lock "
+                        f"i raspored tipkovnice (Y/Z, č, ć, š, ž).\n\n{dalje}",
+                        parent=w,
+                    )
                 failed_attempts["count"] = 0
                 data_key = Fernet(derived).decrypt(security["wrapped_data_key"].encode("ascii"))
             result["fernet"] = Fernet(data_key)
-            result["username"] = u
+            result["username"] = u if first_run else security["username"]
             result["data_key"] = data_key
             if new_recovery:
                 show_recovery_key_dialog(w, new_recovery)  # prikaže se samo jednom, pri izradi računa

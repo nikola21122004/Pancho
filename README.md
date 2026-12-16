@@ -188,6 +188,7 @@ pedagog/
 testovi/
   test_uvoz_djece.py    provjera uvoza (python -m unittest discover testovi)
   test_staziranje.py    provjera plana stažiranja
+  test_prijava.py       provjera prijave
   test_nesifrirani_izvoz.py  provjera nešifriranog izvoza i vraćanja
   popis_djece.xlsx      primjer popisa s izmišljenom djecom
 ```

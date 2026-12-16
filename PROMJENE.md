@@ -72,3 +72,12 @@ Svih 17 modula pročitano je red po red. Ispod je svaka promjena: gdje, što je 
 - Nova stavka **Ostalo → Nešifrirani izvoz (JSON)**: cijela baza u čitljivoj datoteci koja se može vratiti bez stare lozinke. Prije potvrde uspjeha datoteka se pročita natrag i usporedi s bazom.
 - **Uvoz starog dnevnika (JSON)** sada se zove **Uvoz iz JSON-a** i sam prepoznaje datoteku: izvoz cijele aplikacije zamjenjuje bazu (uz kopiju prije toga), a stari `school_log.json` i dalje se dodaje postojećim podacima.
 - Testovi: `testovi/test_nesifrirani_izvoz.py`.
+
+## Prijava (16. 12. 2026.)
+
+- `sigurnost.py` – oštećena sigurnosna datoteka rušila je aplikaciju bez poruke. Sada se vraća zadnja ispravna iz `AutoBackup/` (oštećena se čuva kao `.osteceno_….bak`), a ako kopije nema, piše što treba napraviti.
+- `sigurnost.py` – ako je sigurnosna datoteka nedostajala, a dnevnik postojao, nudila se izrada novog računa, kojim se postojeći dnevnik ne može otvoriti. Sada se i tada vraća kopija.
+- `sesija.py` – greška pri ponovnoj prijavi nakon zaključavanja ostavljala je aplikaciju skrivenu. Sada se prikazuje poruka i aplikacija se zatvara.
+- Prozor za prijavu: korisničko ime je već upisano i velika/mala slova u njemu nisu važna, dodano je „Prikaži lozinku”, a poruka o grešci kaže što provjeriti i koliko je pokušaja ostalo.
+- U ključu za oporavak `0` i `8` čitaju se kao `O` i `B` (ta se dva znaka u ključu nikad ne pojavljuju).
+- Testovi: `testovi/test_prijava.py`.
