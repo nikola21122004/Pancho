@@ -135,6 +135,14 @@ sama zaključa. U ovom prozoru `Ctrl/Cmd+S` odmah sprema tekst.
 Kopija dnevnika vrijedi samo zajedno sa sigurnosnom datotekom iz istog vremena (ili s trenutnom, jer se
 ključ podataka ne mijenja pri promjeni lozinke).
 
+## Zaboravljena lozinka
+
+- **Imate ključ za oporavak:** na prijavi kliknite *Zaboravili ste lozinku?* i postavite novu.
+- **Znate lozinku, a nemate ključ:** prijavite se pa Ostalo → **Novi ključ za oporavak**.
+- **Nemate ni jedno ni drugo:** na prijavi kliknite **Nemam ni lozinku ni ključ**. Stari dnevnik se ne može otvoriti, ali
+  se ne briše: sklanja se u podmapu `StariRacun_…` (uz upute u `PROCITAJ.txt`), a vi izrađujete novi račun. Ako imate
+  [nešifrirani izvoz](#nešifrirani-izvoz), podatke vratite preko Ostalo → Uvoz iz JSON-a.
+
 ## Nešifrirani izvoz
 
 Šifrirana kopija ne vrijedi ništa bez lozinke ili ključa za oporavak i sigurnosne datoteke. Zato postoji i izvoz koji

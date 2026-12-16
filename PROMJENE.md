@@ -80,4 +80,5 @@ Svih 17 modula pročitano je red po red. Ispod je svaka promjena: gdje, što je 
 - `sesija.py` – greška pri ponovnoj prijavi nakon zaključavanja ostavljala je aplikaciju skrivenu. Sada se prikazuje poruka i aplikacija se zatvara.
 - Prozor za prijavu: korisničko ime je već upisano i velika/mala slova u njemu nisu važna, dodano je „Prikaži lozinku”, a poruka o grešci kaže što provjeriti i koliko je pokušaja ostalo.
 - U ključu za oporavak `0` i `8` čitaju se kao `O` i `B` (ta se dva znaka u ključu nikad ne pojavljuju).
+- Novi gumb na prijavi **Nemam ni lozinku ni ključ**: objašnjava mogućnosti, sklanja stari račun u podmapu `StariRacun_…` (ništa se ne briše; ako premještanje ne uspije, sve se vraća) i otvara izradu novog računa.
 - Testovi: `testovi/test_prijava.py`.

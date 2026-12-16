@@ -12,13 +12,16 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox
 
+from .baza import Store
 from .config import (
     AUTO_BACKUP_DIR,
     BG,
     CARD,
     DB_FILE,
+    LAWS_FILE,
     MIN_PASSWORD_LEN,
     SECURITY_FILE,
+    SETTINGS_FILE,
     TEXT,
     int_setting,
     read_app_settings,
@@ -99,6 +102,41 @@ def osiguraj_sigurnosnu_datoteku():
         f"Vaš dnevnik nije izbrisan. Iz ručne sigurnosne kopije vratite datoteku\n{ime}\nu mapu\n"
         f"{os.path.dirname(SECURITY_FILE)}\npa ponovno pokrenite aplikaciju."
     )
+
+
+STARI_RACUN = "StariRacun_"  # početak imena mape u koju se sklanja račun kojem se ne može pristupiti
+
+
+def skloni_stari_racun():
+    """Premješta račun i sve njegove podatke (i kopije) u podmapu, da se može izraditi novi. Ništa se ne briše;
+    zakoni i postavke ostaju jer nisu vezani uz račun. Ako išta ne uspije, sve se vraća. Vraća putanju podmape."""
+    mapa = os.path.dirname(SECURITY_FILE)
+    ostaje = {os.path.basename(LAWS_FILE), os.path.basename(SETTINGS_FILE)}
+    cilj = os.path.join(mapa, f"{STARI_RACUN}{datetime.now():%Y%m%d_%H%M%S}")
+    za_premjestiti = [x for x in os.listdir(mapa) if x not in ostaje and not x.startswith(STARI_RACUN)]
+    os.mkdir(cilj)
+    premjesteno = []
+    try:
+        for ime in za_premjestiti:
+            os.rename(os.path.join(mapa, ime), os.path.join(cilj, ime))
+            premjesteno.append(ime)
+        with open(os.path.join(cilj, "PROCITAJ.txt"), "w", encoding="utf-8-sig") as f:
+            f.write(
+                "Ovdje je stari račun s dnevnikom i kopijama. Šifriran je i otvara se samo starom lozinkom ili "
+                "starim ključem za oporavak.\n\n"
+                "Ako ih pronađete:\n"
+                "1. U aplikaciji napravite Ostalo > Nešifrirani izvoz (JSON), da sačuvate novije podatke.\n"
+                "2. Zatvorite aplikaciju.\n"
+                f"3. U mapi {mapa}\n"
+                "   premjestite sve osim ove mape na drugo mjesto, pa ovamo spremljene datoteke premjestite u nju.\n"
+                "4. Pokrenite aplikaciju i prijavite se starom lozinkom ili ključem.\n"
+            )
+    except OSError:
+        for ime in premjesteno:
+            os.rename(os.path.join(cilj, ime), os.path.join(mapa, ime))
+        shutil.rmtree(cilj, ignore_errors=True)
+        raise
+    return cilj
 
 
 def isto_ime(a, b):
@@ -295,8 +333,78 @@ def recovery_reset_dialog(parent, security):
     return out["data_key"]
 
 
-def setup_or_login(parent):
-    """Prikaže login/setup. Vraća (Fernet, korisničko ime, ključ za podatke); Fernet je None ako je prijava otkazana."""
+def novi_racun_dialog(parent):
+    """Nema ni lozinke ni ključa za oporavak: objašnjava mogućnosti i sklanja stari račun. Vraća True ako je sklonjen."""
+    out = {"sklonjeno": False}
+    d = tk.Toplevel(parent)
+    d.title("Nemam ni lozinku ni ključ")
+    d.configure(bg=BG, padx=26, pady=22)
+    d.resizable(False, False)
+    d.transient(parent)
+    tk.Label(d, text="Nemam ni lozinku ni ključ", bg=BG, fg=TEXT, font=("Segoe UI", 16, "bold")).pack(pady=(0, 12))
+    tk.Label(
+        d,
+        text=(
+            "Dnevnik je šifriran i bez lozinke ili ključa za oporavak ne može ga otvoriti nitko.\n\n"
+            "Prije novog računa provjerite:\n"
+            "•  jeste li ključ zapisali na papir, USB ili u poruke\n"
+            "•  je li uključen Caps Lock i je li raspored tipkovnice ispravan (Y/Z)\n\n"
+            "Ako otvorite novi račun:\n"
+            "•  počinjete s praznim dnevnikom\n"
+            "•  ako imate nešifrirani izvoz, podatke vraćate preko Ostalo → Uvoz iz JSON-a\n"
+            "•  stari podaci se NE brišu, nego se sklanjaju u posebnu mapu i mogu se otvoriti ako pronađete "
+            "lozinku ili ključ"
+        ),
+        bg=BG,
+        fg=TEXT,
+        wraplength=430,
+        justify="left",
+    ).pack(anchor="w", pady=(0, 12))
+    razumijem = tk.BooleanVar(value=False)
+
+    def ok():
+        try:
+            mapa = skloni_stari_racun()
+        except OSError as exc:
+            return messagebox.showerror(
+                "Novi račun", f"Stari podaci nisu premješteni, pa se ništa nije promijenilo.\n\n{exc}", parent=d
+            )
+        out["sklonjeno"] = True
+        messagebox.showinfo("Novi račun", f"Stari podaci su sačuvani u mapi:\n\n{mapa}", parent=d)
+        d.destroy()
+
+    gumb = tk.Button(
+        d,
+        text="Otvori novi račun",
+        state="disabled",
+        command=ok,
+        bg="#fcdce1",
+        fg=TEXT,
+        bd=0,
+        font=("Segoe UI", 10, "bold"),
+        padx=18,
+        pady=7,
+    )
+    tk.Checkbutton(
+        d,
+        text="Razumijem da stari dnevnik ostaje zaključan",
+        variable=razumijem,
+        bg=BG,
+        fg=TEXT,
+        activebackground=BG,
+        command=lambda: gumb.config(state="normal" if razumijem.get() else "disabled"),
+    ).pack(pady=(0, 10))
+    gumb.pack(side="right")
+    tk.Button(d, text="Odustani", command=d.destroy, bg=CARD, fg=TEXT, bd=0, padx=18, pady=7).pack(side="left")
+    d.grab_set()
+    parent.wait_window(d)
+    return out["sklonjeno"]
+
+
+def setup_or_login(parent, prazan_dnevnik=False):
+    """Prikaže login/setup. Vraća (Fernet, korisničko ime, ključ za podatke); Fernet je None ako je prijava otkazana.
+    `prazan_dnevnik`: stari račun je upravo sklonjen, pa se uz novi odmah sprema i prazan dnevnik. Bez njega bi
+    sljedeće pokretanje moglo iz korisničkog foldera opet preuzeti stari račun (preuzmi_iz_korisnickog_foldera)."""
     _require_crypto()
     if osiguraj_sigurnosnu_datoteku():
         messagebox.showwarning(
@@ -379,6 +487,12 @@ def setup_or_login(parent):
                 sec.update(_wrap_for_password(data_key, pw))
                 sec.update(_wrap_for_recovery(data_key, new_recovery))
                 _write_security(sec)
+                if prazan_dnevnik:
+                    prazan = Store.nova()
+                    try:
+                        prazan.save(Fernet(data_key), DB_FILE)
+                    finally:
+                        prazan.close()
             else:
                 salt = base64.b64decode(security["salt"])
                 derived = _password_key(pw, salt)
@@ -444,7 +558,27 @@ def setup_or_login(parent):
         result["data_key"] = data_key
         w.destroy()
 
+    novi = {"racun": False}
+
+    def novi_racun():
+        novi["racun"] = novi_racun_dialog(w)
+        if novi["racun"]:
+            w.destroy()
+        else:
+            w.grab_set()
+
     if not first_run:
+        tk.Button(
+            w,
+            text="Nemam ni lozinku ni ključ",
+            command=novi_racun,
+            bg=BG,
+            fg="#806b79",
+            bd=0,
+            cursor="hand2",
+            font=("Segoe UI", 9, "underline"),
+            activebackground=BG,
+        ).grid(row=button_row + 3, column=0, columnspan=2, pady=(2, 0))
         tk.Button(
             w,
             text="Zaboravili ste lozinku? Upotrijebite ključ za oporavak",
@@ -459,4 +593,6 @@ def setup_or_login(parent):
     w.bind("<Return>", lambda e: ok())  # Enter radi iz svakog polja, ne samo iz lozinke
     pe.focus_set()
     parent.wait_window(w)
+    if novi["racun"]:
+        return setup_or_login(parent, prazan_dnevnik=True)
     return result["fernet"], result["username"], result["data_key"]

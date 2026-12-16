@@ -17,7 +17,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cryptography.fernet import Fernet  # noqa: E402
 
+from pedagog import migracija as m  # noqa: E402
 from pedagog import sigurnost as s  # noqa: E402
+from pedagog.baza import Store  # noqa: E402
 
 LOZINKA = "Čokolada123"
 
@@ -88,6 +90,38 @@ class SigurnosnaDatotekaTest(Osnova):
         self.assertEqual(s._clean_recovery_key("abco-b234"), s._clean_recovery_key(" ABC0 8234 "))
 
 
+class StariRacunTest(Osnova):
+    def setUp(self):
+        super().setUp()
+        self.upisi(self.datoteka, self.racun)
+        self.upisi(self.baza, "dnevnik")
+        self.kopija("20260101_000000", self.racun)
+        self.zakoni = os.path.join(self.mapa, os.path.basename(s.LAWS_FILE))
+        self.upisi(self.zakoni, "[]")
+
+    def test_sklanja_sve_osim_zakona(self):
+        cilj = s.skloni_stari_racun()
+        self.assertEqual(sorted(os.listdir(self.mapa)), sorted([os.path.basename(cilj), os.path.basename(self.zakoni)]))
+        self.assertEqual(
+            sorted(os.listdir(cilj)), sorted(["AutoBackup", "PROCITAJ.txt", "baza.pedb", "sigurnost.json"])
+        )
+        self.assertFalse(s.osiguraj_sigurnosnu_datoteku())  # nudi se novi račun, stara kopija se ne vraća
+
+    def test_neuspjeh_vraca_sve(self):
+        prije = sorted(os.listdir(self.mapa))
+        pravi, brojac = os.rename, []
+
+        def rename(a, b):
+            brojac.append(a)
+            if len(brojac) == 3:
+                raise PermissionError("zauzeto")
+            pravi(a, b)
+
+        with mock.patch.object(s.os, "rename", rename), self.assertRaises(PermissionError):
+            s.skloni_stari_racun()
+        self.assertEqual(sorted(os.listdir(self.mapa)), prije)
+
+
 class ProzorTest(Osnova):
     def setUp(self):
         super().setUp()
@@ -145,6 +179,53 @@ class ProzorTest(Osnova):
         self.assertIn("blokade: 4", tekstovi[0])
         self.assertIn("blokirana", tekstovi[4])
         self.poruke.showwarning.assert_called_once()
+
+    def test_nema_ni_lozinke_ni_kljuca(self):
+        self.upisi(self.datoteka, self.racun)
+        self.upisi(self.baza, "stari dnevnik")
+        naslovi = []
+
+        def cekaj(_roditelj, w):
+            naslovi.append(w.title())
+            gumbi = {c["text"]: c for c in w.winfo_children() if isinstance(c, (tk.Button, tk.Checkbutton))}
+            polja = [c for c in w.winfo_children() if type(c) is tk.Entry]
+            if "Otvori novi račun" in gumbi:
+                gumbi["Otvori novi račun"].invoke()  # bez kvačice ne radi ništa
+                self.assertTrue(os.path.exists(self.baza))
+                gumbi["Razumijem da stari dnevnik ostaje zaključan"].invoke()
+                gumbi["Otvori novi račun"].invoke()
+            elif "Izradi račun" in gumbi:
+                polja[1].insert(0, LOZINKA)
+                polja[2].insert(0, LOZINKA)
+                gumbi["Izradi račun"].invoke()
+            else:
+                gumbi["Nemam ni lozinku ni ključ"].invoke()
+
+        with (
+            mock.patch.object(tk.Misc, "wait_window", cekaj),
+            mock.patch.object(s, "show_recovery_key_dialog") as prikaz,
+        ):
+            fernet, _, kljuc = s.setup_or_login(self.root)
+        self.poruke.showerror.assert_not_called()
+        prikaz.assert_called_once()
+        self.assertEqual(len(naslovi), 3)
+        self.assertNotEqual(kljuc, self.kljuc)
+        Store.otvori(fernet, self.baza).close()
+        (stari,) = [x for x in os.listdir(self.mapa) if x.startswith(s.STARI_RACUN)]
+        with open(os.path.join(self.mapa, stari, "baza.pedb"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "stari dnevnik")
+        # Stari dnevnik u korisničkom folderu ne smije pri sljedećem pokretanju istisnuti novi račun.
+        home = os.path.join(self.mapa, "home")
+        self.upisi(os.path.join(home, "pedagog_asistent_security.json"), self.racun)
+        self.upisi(os.path.join(home, "school_log.ped"), "x")
+        novi = s._read_security()
+        with (
+            mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}),
+            mock.patch.object(m, "SECURITY_FILE", self.datoteka),
+            mock.patch.object(m, "DB_FILE", self.baza),
+        ):
+            m.preuzmi_iz_korisnickog_foldera()
+        self.assertEqual(s._read_security(), novi)
 
     def test_novi_racun_pa_prijava(self):
         def izrada(polja, gumbi):
