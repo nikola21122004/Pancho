@@ -177,7 +177,9 @@ testovi/
 
 ## Razvoj
 
-- Prije izrade .exe datoteke PyInstallerom paket `openpyxl` mora biti instaliran u istom Pythonu
+- Windows `.exe` izrađuje GitHub nakon svakog slanja izmjena koda na `main` (ili ručno: Actions → Windows exe →
+  Run workflow). Preuzimanje: Actions → zadnje pokretanje → Artifacts → `PedagogAsistent-Windows`.
+- Kod ručne izrade: prije izrade .exe datoteke PyInstallerom paket `openpyxl` mora biti instaliran u istom Pythonu
   (`python -m pip install openpyxl`). PyInstaller ga tada uključuje sam, bez dodatnih opcija. Ako nije
   instaliran, build prolazi bez greške, ali uvoz iz Excela u aplikaciji neće raditi.
 - Nema vanjskih ovisnosti osim gore navedenih; sučelje je Tkinter.
