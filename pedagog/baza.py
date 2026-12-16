@@ -12,6 +12,7 @@ from .plan_staziranja import PLAN_STAZIRANJA
 from .pomocne import fold
 
 SQLITE_HEADER = b"SQLite format 3\x00"
+JSON_FORMAT, JSON_VERZIJA = "pedagog-asistent-izvoz", 1  # nešifrirani izvoz cijele baze
 
 SCHEMA = """
 -- ---------- dnevnik ----------
@@ -522,6 +523,66 @@ class Store:
         with open(tmp, "wb") as f:
             f.write(token)
         os.replace(tmp, db_path)
+
+    def _tablice(self):
+        """Nazivi svih tablica, redom kojim su u SCHEMA (roditelji prije djece zbog stranih ključeva)."""
+        sql = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid"
+        return [r["name"] for r in self.conn.execute(sql)]
+
+    def u_json(self):
+        """Cijela baza kao rječnik za nešifrirani izvoz. Tablice se čitaju iz same baze, pa se nova ne može zaboraviti."""
+        return {
+            "format": JSON_FORMAT,
+            "verzija": JSON_VERZIJA,
+            "izvezeno": _now(),
+            "tablice": {t: [dict(r) for r in self.conn.execute(f"SELECT * FROM {t}")] for t in self._tablice()},
+        }
+
+    @classmethod
+    def iz_json(cls, data):
+        """Nešifrirani izvoz (u_json) -> nova baza. Ono što ova verzija ne poznaje ne preskače se tiho, nego diže
+        RuntimeError. Stupci koji nedostaju (izvoz iz starije verzije) dobivaju zadanu vrijednost."""
+        cls._need_py()
+        if not isinstance(data, dict) or data.get("format") != JSON_FORMAT or not isinstance(data.get("tablice"), dict):
+            raise RuntimeError("Neispravan format izvoza.")
+        novija = "Izvoz je iz novije verzije aplikacije. Najprije nadogradite aplikaciju."
+        if data.get("verzija") != JSON_VERZIJA:
+            raise RuntimeError(novija)
+        store = cls(sqlite3.connect(":memory:"))
+        try:
+            store.conn.executescript(SCHEMA)
+            # Okidači provjeravaju nove unose, a ovdje se vraća postojeće stanje: zbog njih uvoz ne smije pasti.
+            for r in store.conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'").fetchall():
+                store.conn.execute(f"DROP TRIGGER {r['name']}")
+            tablice = store._tablice()
+            if set(data["tablice"]) - set(tablice):
+                raise RuntimeError(novija)
+            for t in tablice:
+                poznati = {r["name"] for r in store.conn.execute(f"PRAGMA table_info({t})")}
+                for red in data["tablice"].get(t, []):
+                    if set(red) - poznati:
+                        raise RuntimeError(novija)
+                    stupci = list(red)
+                    store.conn.execute(
+                        f"INSERT INTO {t}({','.join(stupci)}) VALUES ({','.join('?' * len(stupci))})",
+                        [red[s] for s in stupci],
+                    )
+            store.conn.executescript(SCHEMA)  # vraća okidače
+            store._seed_objekti()
+            store._seed_staziranje()
+            store.conn.commit()
+        except (TypeError, sqlite3.Error) as exc:
+            store.close()
+            raise RuntimeError(f"Izvoz je oštećen: {exc}") from None
+        except RuntimeError:
+            store.close()
+            raise
+        return store
+
+    def sadrzi_sve_iz(self, druga):
+        """Ima li ova baza svaki redak druge baze (provjera izvoza prije nego što se korisnici javi uspjeh)."""
+        ovdje, tamo = self.u_json()["tablice"], druga.u_json()["tablice"]
+        return all({frozenset(r.items()) for r in tamo[t]} <= {frozenset(r.items()) for r in ovdje[t]} for t in tamo)
 
     def close(self):
         try:

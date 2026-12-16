@@ -66,3 +66,9 @@ Svih 17 modula pročitano je red po red. Ispod je svaka promjena: gdje, što je 
 - Nova stavka **Ostalo → Uvoz starog dnevnika (JSON)**: dodaje unose, podsjetnike i kontakte iz `school_log.json` starije verzije. Postojeći podaci ostaju, a ono što već postoji (i u košu) preskače se.
 - Prije uvoza prikazuje se broj novih unosa i traži potvrda, a trenutna baza se kopira u `school_log.pedb.before_import_….bak`.
 - Testovi: `testovi/test_uvoz_jsona.py`.
+
+## Nešifrirani izvoz (16. 12. 2026.)
+
+- Nova stavka **Ostalo → Nešifrirani izvoz (JSON)**: cijela baza u čitljivoj datoteci koja se može vratiti bez stare lozinke. Prije potvrde uspjeha datoteka se pročita natrag i usporedi s bazom.
+- **Uvoz starog dnevnika (JSON)** sada se zove **Uvoz iz JSON-a** i sam prepoznaje datoteku: izvoz cijele aplikacije zamjenjuje bazu (uz kopiju prije toga), a stari `school_log.json` i dalje se dodaje postojećim podacima.
+- Testovi: `testovi/test_nesifrirani_izvoz.py`.

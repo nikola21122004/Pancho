@@ -1,5 +1,6 @@
 """Podaci: čuvanje šifrirane baze, automatski backup, backup / restore, uvoz i izvoz."""
 
+import json
 import os
 import shutil
 import time
@@ -8,7 +9,7 @@ from tkinter import filedialog, messagebox
 
 from .baza import Store
 from .config import AUTO_BACKUP_DIR, DB_FILE, LAWS_FILE, SECURITY_FILE, TRASH_DAYS, int_setting
-from .migracija import otvori_dnevnik, ucitaj_json_za_uvoz, ukloni_kopiju_jsona
+from .migracija import otvori_dnevnik, ucitaj_izvoz, ucitaj_json_za_uvoz, ukloni_kopiju_jsona
 
 
 class PodaciMixin:
@@ -127,16 +128,103 @@ class PodaciMixin:
                     parent=self,
                 )
 
-    # Uvoz nešifriranog dnevnika starije verzije (school_log.json). Unosi se dodaju postojećima, a ono što već
+    # Nešifrirani izvoz: cijela baza u JSON koji se može uvesti na bilo kojem računalu i računu, bez stare lozinke.
+    # Datoteka se prije potvrde uspjeha pročita natrag i usporedi s bazom.
+    def export_json(self):
+        naslov = "Nešifrirani izvoz"
+        if not messagebox.askyesno(
+            naslov,
+            "Izvest će se svi podaci: dnevnik, koš, podsjetnici, kontakti, vrtić (djeca, skrbnici, osoblje) i plan "
+            "stažiranja. Zakoni i postavke ne izvoze se.\n\n"
+            "PAŽNJA: datoteka NIJE zaštićena lozinkom. Tko god dođe do nje, može pročitati osobne podatke djece. "
+            "Čuvajte je na sigurnom mjestu (npr. USB pod ključem) i ne šaljite je e-mailom.\n\nNastaviti?",
+            icon="warning",
+            default="no",
+            parent=self,
+        ):
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self,
+            title="Spremi nešifrirani izvoz",
+            initialfile=f"Pedagog_Asistent_NESIFRIRANO_{datetime.now():%Y-%m-%d}.json",
+            defaultextension=".json",
+            filetypes=[("Nešifrirani izvoz", "*.json")],
+        )
+        if not path or self.db is None:  # db je None ako se aplikacija u međuvremenu zaključala
+            return
+        tmp = path + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.db.u_json(), f, ensure_ascii=False, indent=1)
+            provjera = ucitaj_izvoz(tmp)
+            if provjera is None:
+                raise RuntimeError("Izvezena datoteka nije čitljiva.")
+            try:
+                if not provjera.sadrzi_sve_iz(self.db):
+                    raise RuntimeError("Izvezena datoteka ne sadrži sve podatke.")
+            finally:
+                provjera.close()
+            os.replace(tmp, path)
+        except (OSError, RuntimeError, ValueError) as exc:
+            try:
+                os.remove(tmp)  # nešifrirani podaci ne smiju ostati u pomoćnoj datoteci
+            except OSError:
+                pass
+            return messagebox.showerror(naslov, f"Izvoz nije uspio.\n\n{exc}", parent=self)
+        self.log_activity("Nešifrirani izvoz podataka")
+        messagebox.showinfo(
+            naslov,
+            f"Izvoz je uspio i datoteka je provjerena.\n\n{path}\n\n"
+            "Na drugom računalu izradite račun, pa odaberite Ostalo → Uvoz iz JSON-a.",
+            parent=self,
+        )
+
+    # Vraća cijelu bazu iz nešifriranog izvoza (zamjenjuje trenutnu). Ako spremanje ne uspije, ništa se ne mijenja.
+    def _uvezi_izvoz(self, nova, naslov):
+        def opis(db):
+            t = db.u_json()["tablice"]
+            return f"unosa {len(t['unos'])}, djece {len(t['dijete'])}, kontakata {len(t['kontakt'])}"
+
+        if (
+            not messagebox.askyesno(
+                naslov,
+                f"Ovo je izvoz cijele aplikacije i ZAMIJENIT će trenutne podatke.\n\nU datoteci: {opis(nova)}\n"
+                f"Trenutno: {opis(self.db)}\n\nPrije toga bit će spremljena kopija. Nastaviti?",
+                icon="warning",
+                parent=self,
+            )
+            or self.db is None
+        ):
+            return nova.close()
+        try:
+            self.db.save(self.fernet, DB_FILE)  # u kopiju ide najnovije stanje
+            shutil.copy2(DB_FILE, f"{DB_FILE}.before_import_{datetime.now():%Y%m%d_%H%M%S}.bak")
+            nova.save(self.fernet, DB_FILE)
+        except OSError as exc:
+            nova.close()
+            return messagebox.showerror(naslov, f"Podaci nisu uvezeni.\n\n{exc}", parent=self)
+        self.db.close()
+        self.db = nova
+        self.refresh()
+        self.log_activity("Uvoz nešifriranog izvoza")
+        messagebox.showinfo(
+            naslov, "Svi podaci su uvezeni.\n\nOdabrana datoteka nije šifrirana: čuvajte je na sigurnom.", parent=self
+        )
+
+    # Uvoz iz JSON-a. Izvoz cijele aplikacije (export_json) zamjenjuje bazu, vidi _uvezi_izvoz. Inače je to
+    # nešifrirani dnevnik starije verzije (school_log.json). Unosi se dodaju postojećima, a ono što već
     # postoji se preskače. Odabrana datoteka se samo čita.
     def import_json(self):
-        naslov = "Uvoz starog dnevnika"
+        naslov = "Uvoz iz JSON-a"
         path = filedialog.askopenfilename(
-            parent=self, title="Odaberite stari dnevnik (JSON)", filetypes=[("Stari dnevnik", "*.json")]
+            parent=self, title="Odaberite nešifrirani izvoz ili stari dnevnik", filetypes=[("JSON", "*.json")]
         )
         if not path or self.db is None:  # db je None ako se aplikacija u međuvremenu zaključala
             return
         try:
+            izvoz = ucitaj_izvoz(path)
+            if izvoz is not None:
+                return self._uvezi_izvoz(izvoz, naslov)
             stari = ucitaj_json_za_uvoz(path)
         except (OSError, RuntimeError) as exc:
             return messagebox.showerror(naslov, f"Datoteku nije moguće uvesti.\n\n{exc}", parent=self)

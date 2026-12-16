@@ -6,7 +6,7 @@ import shutil
 import sqlite3
 from datetime import datetime
 
-from .baza import Store
+from .baza import JSON_FORMAT, Store
 from .config import ACTIVITY_FILE, APP_DIR, AUTO_BACKUP_DIR, DB_FILE, LAWS_FILE, SECURITY_FILE, SETTINGS_FILE
 
 STARI_ENKRIPTOVANI = os.path.join(APP_DIR, "school_log.ped")  # JSON dnevnik, šifriran
@@ -100,6 +100,19 @@ def dnevnik_iz_jsona(raw):
         store.save_contact(k)
     prevedi_zadane_nazive(store)
     return store
+
+
+def ucitaj_izvoz(putanja):
+    """Nešifrirani izvoz cijele baze -> nova baza, ili None ako je datoteka nešto drugo (npr. stari dnevnik)."""
+    with open(putanja, "rb") as f:
+        raw = f.read()
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("format") != JSON_FORMAT:
+        return None
+    return Store.iz_json(data)
 
 
 def ucitaj_json_za_uvoz(putanja):

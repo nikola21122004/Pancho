@@ -34,7 +34,8 @@ Pri prvom pokretanju izrađuje se račun (korisničko ime + lozinka od najmanje 
 | Zakoni i pravilnici | Uvoz PDF/DOCX/TXT i pretraga bez obzira na kvačice (č = c) |
 | Sigurnost | Zaključavanje nakon neaktivnosti, blokada nakon neuspjelih prijava, promjena lozinke, ključ za oporavak |
 | Kopije | Automatska kopija (zadano svakih 60 min, čuva se zadnjih 30), ručna kopija, vraćanje, izvoz/uvoz |
-| Uvoz starog dnevnika | Ostalo → Uvoz starog dnevnika (JSON): dodaje unose iz `school_log.json` starije verzije, postojeće ne dira |
+| Nešifrirani izvoz | Ostalo → Nešifrirani izvoz (JSON): svi podaci u datoteci koja se otvara bez lozinke ([upute](#nešifrirani-izvoz)) |
+| Uvoz iz JSON-a | Ostalo → Uvoz iz JSON-a: vraća nešifrirani izvoz (zamjenjuje sve) ili dodaje unose iz `school_log.json` starije verzije (postojeće ne dira) |
 
 Prečaci: `F1` u aplikaciji prikazuje sve (npr. `Ctrl/Cmd+N` novi unos, `Ctrl/Cmd+S` PDF izvješće).
 
@@ -134,6 +135,21 @@ sama zaključa. U ovom prozoru `Ctrl/Cmd+S` odmah sprema tekst.
 Kopija dnevnika vrijedi samo zajedno sa sigurnosnom datotekom iz istog vremena (ili s trenutnom, jer se
 ključ podataka ne mijenja pri promjeni lozinke).
 
+## Nešifrirani izvoz
+
+Šifrirana kopija ne vrijedi ništa bez lozinke ili ključa za oporavak i sigurnosne datoteke. Zato postoji i izvoz koji
+se može vratiti na bilo kojem računalu i računu.
+
+1. **Izvoz:** Ostalo → **Nešifrirani izvoz (JSON)**, odaberite gdje se sprema (npr. USB). Aplikacija datoteku odmah
+   pročita natrag i usporedi s bazom, pa tek onda javlja uspjeh.
+2. **Vraćanje:** na drugom računalu izradite račun, zatim Ostalo → **Uvoz iz JSON-a**. Trenutni podaci se **zamjenjuju**,
+   a prije toga se sprema njihova kopija (`school_log.pedb.before_import_….bak`).
+
+Izvozi se cijela baza (i koš). Zakoni, postavke i evidencija aktivnosti ne izvoze se.
+
+**Datoteka nije zaštićena:** tko god dođe do nje, može pročitati osobne podatke djece. Držite je na sigurnom mjestu,
+ne šaljite je e-mailom i izbrišite stare izvoze koji više ne trebaju.
+
 ## Kako je šifriranje izvedeno
 
 1. Pri izradi računa nastaje nasumični **ključ podataka** (Fernet).
@@ -172,6 +188,7 @@ pedagog/
 testovi/
   test_uvoz_djece.py    provjera uvoza (python -m unittest discover testovi)
   test_staziranje.py    provjera plana stažiranja
+  test_nesifrirani_izvoz.py  provjera nešifriranog izvoza i vraćanja
   popis_djece.xlsx      primjer popisa s izmišljenom djecom
 ```
 
