@@ -11,9 +11,11 @@ from .pomocne import broj_unosa, fmt_date, fold, hr_datum, open_file, split_peop
 from .unos import people_names
 
 
-# Kratak tekst za stupac Status u tablici, npr. "Student (7-2)" ili "Parent".
+# Kratak tekst za stupac Status u tablici, npr. "Dijete (Rakovac – Pčelice)" ili "Roditelj".
+# Razred i odjeljenje imaju đaci i stari unosi, npr. "Đak (7-2)".
 def status_text(e):
-    cls = "-".join(x for x in (e.get("grade", ""), e.get("section", "")) if x)
+    cls = " – ".join(x for x in (e.get("kindergarten", ""), e.get("group", "")) if x)
+    cls = cls or "-".join(x for x in (e.get("grade", ""), e.get("section", "")) if x)
     return (e.get("status", "") + (f" ({cls})" if cls else "")).strip()
 
 
@@ -25,6 +27,10 @@ def entry_meta(e):
         bits.append(("Osobe: " if len(people) > 1 else "Osoba: ") + ", ".join(people))
     if e.get("status"):
         bits.append("Status: " + e["status"])
+    if e.get("kindergarten"):
+        bits.append("Vrtić: " + e["kindergarten"])
+    if e.get("group"):
+        bits.append("Skupina: " + e["group"])
     if e.get("grade"):
         bits.append("Razred: " + e["grade"])
     if e.get("section"):

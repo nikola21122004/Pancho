@@ -171,12 +171,12 @@ class NadogradnjaTest(unittest.TestCase):
             e = {k: v for k, v in e.items() if k != "minutes"}
             e["type"] = m.PRIJEVOD_TIPOVA.get(e["type"], e["type"])
             e["status"] = m.PRIJEVOD_STATUSA.get(e["status"], e["status"])
-            ocekivano.append(e)
+            ocekivano.append({**e, "kindergarten": "", "group": ""})  # stari dnevnik ih nema
         self.assertEqual([{k: v for k, v in e.items() if k != "id"} for e in db.entries()], ocekivano)
         self.assertLessEqual({e["type"] for e in ocekivano}, set(db.types()))
         self.assertNotIn("Meeting", db.types())  # spojen s tipom Sastanak, koji je već postojao
         self.assertEqual(db.types()["Sastanak"], "#aabbcc")
-        self.assertTrue(db.statuses()["Dijete"])  # i dalje traži razred, inače bi ga izmjena unosa obrisala
+        self.assertTrue(db.statuses()["Dijete"])  # i dalje za djecu, inače bi izmjena unosa obrisala razred
 
     def test_neuspjelo_kopiranje_se_ponistava(self):
         self.racun(self.app)

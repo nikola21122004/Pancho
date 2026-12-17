@@ -4,7 +4,7 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import ttk
 
-from .baza import PREGLEDI, SKRBNISTVO, ULOGE_OSOBLJA, ULOGE_TIMA, VRSTE_SKUPINE
+from .baza import PREGLEDI, SKRBNISTVO, ULOGE_OSOBLJA, VRSTE_SKUPINE
 from .config import BG, TEXT
 from .pomocne import fold
 
@@ -109,7 +109,7 @@ class PregledWindow(tk.Toplevel):
             opcije.update(_obrnuto(VRSTE_SKUPINE))
         elif kljuc == "uloga":
             if pregled == "Stručni tim":
-                opcije.update(_obrnuto(ULOGE_TIMA))
+                opcije.update(_obrnuto(db.uloge_tima()))
             elif pregled == "Kontakti":
                 opcije.update({k["role"]: k["role"] for k in db.contacts() if k["role"]})
             else:

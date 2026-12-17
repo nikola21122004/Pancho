@@ -94,3 +94,13 @@ Svih 17 modula pročitano je red po red. Ispod je svaka promjena: gdje, što je 
 - `sigurnost.py` – lozinka s č, ć, đ postavljena uz tu grešku i dalje vrijedi: pri prijavi se proba i krivo upisani oblik.
 - Tekst koji je već krivo spremljen ne mijenja se sam.
 - Testovi: `testovi/test_tipkovnica.py` (na Windowsu šalje slova poljima kao sam Windows, uz namjerno izazvanu grešku).
+
+## Vrtić i skupina u unosu, uloge stručnog tima (17. 12. 2026.)
+
+- `unos.py` – uz status za djecu više se ne upisuju razred i odjeljenje. Vrtić i skupina popunjavaju se sami prema imenu djeteta, a mogu se ispraviti. Uz unos ostaje skupina iz vremena unosa, i kad dijete poslije prijeđe u drugu.
+- Novi status **Đak**: uz njega se upisuju razred i odjeljenje. I uz vlastiti status može se odabrati što se upisuje.
+- Razred i odjeljenje iz starih unosa ostaju sačuvani i vide se u popisu i izvješćima.
+- Stručni tim: nove uloge Računovodstvo, Tajnik, Domar - vozač i Stručni referent za zaštitu na radu. U polje Uloga može se upisati i nova.
+- Uredi dijete: polje Napomene je veliko, s klizačem, na desnoj strani prozora (prije tri retka na dnu).
+- `baza.py` – postojeća baza se pri otvaranju sama prilagođava; članovi tima i unosi ostaju isti.
+- Testovi: `testovi/test_unos_i_tim.py`.

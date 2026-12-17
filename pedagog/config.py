@@ -53,8 +53,10 @@ DEFAULT_TYPES = {
     "Podrška djetetu": "#cde9dc",
     "Ostalo": "#c4dfe5",
 }
-# Status osobe -> traži li se za njega upisuju razred i odjeljenje.
+# Status osobe -> je li to dijete (tada se uz unos upisuju njegov vrtić i skupina).
 DEFAULT_STATUSES = {"Roditelj": False, "Dijete": True, "Odgojitelj": False, "Ostalo": False}
+# Zadani status za školsku djecu: uz njega se upisuju razred i odjeljenje, a ne vrtić i skupina.
+STATUS_DAK = "Đak"
 # Koliko dana izbrisani unosi ostaju u košu prije trajnog uklanjanja:
 TRASH_DAYS = 30
 MIN_PASSWORD_LEN = 8

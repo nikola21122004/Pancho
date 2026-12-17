@@ -7,7 +7,7 @@ import sqlite3
 from collections import Counter
 from datetime import date, datetime, timedelta
 
-from .config import DEFAULT_STATUSES, DEFAULT_TYPES
+from .config import DEFAULT_STATUSES, DEFAULT_TYPES, STATUS_DAK
 from .plan_staziranja import PLAN_STAZIRANJA
 from .pomocne import fold
 
@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS tip (
 CREATE TABLE IF NOT EXISTS status (
     id            INTEGER PRIMARY KEY,
     naziv         TEXT NOT NULL UNIQUE,
-    trazi_razred  INTEGER NOT NULL DEFAULT 0 CHECK (trazi_razred IN (0,1))
+    trazi_razred  INTEGER NOT NULL DEFAULT 0 CHECK (trazi_razred IN (0,1)),  -- 1 = status za djecu
+    skolski       INTEGER NOT NULL DEFAULT 0 CHECK (skolski IN (0,1))        -- 1 = razred i odjeljenje
 );
 
 CREATE TABLE IF NOT EXISTS unos (
@@ -38,6 +39,9 @@ CREATE TABLE IF NOT EXISTS unos (
     status       TEXT NOT NULL DEFAULT '',
     razred       TEXT NOT NULL DEFAULT '',
     odjeljenje   TEXT NOT NULL DEFAULT '',
+    -- vrtić i skupina djeteta u vrijeme unosa (razred i odjeljenje: đaci i unosi iz starijih verzija)
+    vrtic        TEXT NOT NULL DEFAULT '',
+    skupina      TEXT NOT NULL DEFAULT '',
     biljeske     TEXT NOT NULL DEFAULT '',
     obrisano_u   TEXT              -- NULL = aktivan unos, inače je u kanti
 );
@@ -74,7 +78,7 @@ CREATE TABLE IF NOT EXISTS clan_strucnog_tima (
     id       INTEGER PRIMARY KEY,
     ime      TEXT NOT NULL,
     prezime  TEXT NOT NULL,
-    uloga    TEXT NOT NULL CHECK (uloga IN ('mentorica','ravnateljica','zdravstveni_djelatnik')),
+    uloga    TEXT NOT NULL,       -- ključ iz ULOGE_TIMA ili naziv koji je korisnica sama upisala
     aktivan  INTEGER NOT NULL DEFAULT 1 CHECK (aktivan IN (0,1))
 );
 
@@ -270,6 +274,10 @@ ULOGE_TIMA = {
     "mentorica": "Mentorica",
     "ravnateljica": "Ravnateljica",
     "zdravstveni_djelatnik": "Zdravstveni djelatnik",
+    "racunovodstvo": "Računovodstvo",
+    "tajnik": "Tajnik",
+    "domar_vozac": "Domar - vozač",
+    "referent_zastite": "Stručni referent za zaštitu na radu",
 }
 SKRBNISTVO = {"oba_roditelja": "Oba roditelja", "majka": "Majka", "otac": "Otac", "skrbnik": "Skrbnik"}
 SRODSTVO = {"majka": "Majka", "otac": "Otac", "skrbnik": "Skrbnik", "drugo": "Drugo"}
@@ -296,6 +304,8 @@ ENTRY_MAP = (
     ("status", "status"),
     ("grade", "razred"),
     ("section", "odjeljenje"),
+    ("kindergarten", "vrtic"),
+    ("group", "skupina"),
     ("notes", "biljeske"),
 )
 REMINDER_MAP = (("title", "naslov"), ("date", "datum"), ("time", "vrijeme"), ("notes", "biljeske"))
@@ -473,6 +483,7 @@ class Store:
             store.conn.execute(
                 "INSERT OR IGNORE INTO status(naziv, trazi_razred) VALUES (?,?)", (naziv, 1 if trazi else 0)
             )
+        store._seed_dak()
         store.conn.commit()
         return store
 
@@ -490,8 +501,11 @@ class Store:
         except sqlite3.Error as exc:
             raise RuntimeError("Dnevnik je oštećen: " + str(exc))
         store = cls(conn)
+        store._oslobodi_uloge_tima()
         store.conn.executescript(SCHEMA)  # dodaje samo ono što fali (npr. tablice iz novijih verzija)
+        store._vrati_clanove_tima()
         store._dodaj_stupce()
+        store._seed_dak()
         store._prebaci_istrazivacki_rad()
         store._seed_objekti()
         store._seed_staziranje()
@@ -568,6 +582,7 @@ class Store:
                         [red[s] for s in stupci],
                     )
             store.conn.executescript(SCHEMA)  # vraća okidače
+            store._seed_dak()
             store._seed_objekti()
             store._seed_staziranje()
             store.conn.commit()
@@ -596,6 +611,33 @@ class Store:
         stupci = {r["name"] for r in self.conn.execute("PRAGMA table_info(dijete)")}
         if "napomene" not in stupci:
             self.conn.execute("ALTER TABLE dijete ADD COLUMN napomene TEXT NOT NULL DEFAULT ''")
+        stupci = {r["name"] for r in self.conn.execute("PRAGMA table_info(unos)")}
+        for stupac in ("vrtic", "skupina"):
+            if stupac not in stupci:
+                self.conn.execute(f"ALTER TABLE unos ADD COLUMN {stupac} TEXT NOT NULL DEFAULT ''")
+
+        if "skolski" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(status)")}:
+            self.conn.execute("ALTER TABLE status ADD COLUMN skolski INTEGER NOT NULL DEFAULT 0 CHECK (skolski IN (0,1))")
+            # ako je korisnica već sama dodala takav status, odsad traži razred i odjeljenje
+            self.conn.execute("UPDATE status SET trazi_razred=1, skolski=1 WHERE naziv=?", (STATUS_DAK,))
+
+    def _seed_dak(self):
+        self.conn.execute("INSERT OR IGNORE INTO status(naziv, trazi_razred, skolski) VALUES (?,1,1)", (STATUS_DAK,))
+
+    def _oslobodi_uloge_tima(self):
+        """Starija baza dopušta samo tri uloge u stručnom timu (CHECK), a SQLite ograničenje ne može ukloniti.
+        Zato se stara tablica sklanja, SCHEMA izrađuje novu, a _vrati_clanove_tima prepisuje članove."""
+        r = self.conn.execute("SELECT sql FROM sqlite_master WHERE name='clan_strucnog_tima'").fetchone()
+        if r and "'mentorica'" in r["sql"]:
+            self.conn.execute("ALTER TABLE clan_strucnog_tima RENAME TO clan_strucnog_tima_staro")
+
+    def _vrati_clanove_tima(self):
+        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='clan_strucnog_tima_staro'").fetchone():
+            self.conn.execute(
+                "INSERT INTO clan_strucnog_tima(id,ime,prezime,uloga,aktivan) "
+                "SELECT id,ime,prezime,uloga,aktivan FROM clan_strucnog_tima_staro"
+            )
+            self.conn.execute("DROP TABLE clan_strucnog_tima_staro")
 
     def _prebaci_istrazivacki_rad(self):
         """Prva verzija je imala po jedno polje Planiranje, Provedba i Vrednovanje. Upisani tekst postaje prvi
@@ -682,14 +724,19 @@ class Store:
             )
 
     def statuses(self):
+        """{naziv: je li status za djecu}; i vrtićka i školska djeca su djeca."""
         return {r["naziv"]: bool(r["trazi_razred"]) for r in self.conn.execute("SELECT * FROM status ORDER BY id")}
 
-    def add_status(self, naziv, trazi_razred):
+    def skolski_statusi(self):
+        """Statusi uz koje se upisuju razred i odjeljenje."""
+        return {r["naziv"] for r in self.conn.execute("SELECT naziv FROM status WHERE skolski=1")}
+
+    def add_status(self, naziv, trazi_razred, skolski=False):
         with self.conn:
             self.conn.execute(
-                "INSERT INTO status(naziv, trazi_razred) VALUES (?,?) "
-                "ON CONFLICT(naziv) DO UPDATE SET trazi_razred=excluded.trazi_razred",
-                (naziv, 1 if trazi_razred else 0),
+                "INSERT INTO status(naziv, trazi_razred, skolski) VALUES (?,?,?) "
+                "ON CONFLICT(naziv) DO UPDATE SET trazi_razred=excluded.trazi_razred, skolski=excluded.skolski",
+                (naziv, 1 if trazi_razred or skolski else 0, 1 if skolski else 0),
             )
 
     # ------------------------------------------------------------------
@@ -906,6 +953,12 @@ class Store:
                  WHERE d.skupina_id=? ORDER BY d.prezime COLLATE NOCASE, d.ime COLLATE NOCASE"""
         return [dict(r) for r in self.conn.execute(sql, (skupina_id,))]
 
+    def skupine_djece(self):
+        """(ime i prezime, vrtić, skupina) za svako dijete koje je u nekoj skupini."""
+        sql = """SELECT d.ime || ' ' || d.prezime, o.naziv, s.naziv FROM dijete d
+                 JOIN skupina s ON s.id = d.skupina_id JOIN objekt o ON o.id = s.objekt_id ORDER BY d.id"""
+        return [tuple(r) for r in self.conn.execute(sql)]
+
     def get_dijete(self, did):
         r = self.conn.execute("SELECT * FROM dijete WHERE id=?", (did,)).fetchone()
         return dict(r) if r else {}
@@ -1058,6 +1111,12 @@ class Store:
                 "SELECT * FROM clan_strucnog_tima ORDER BY prezime COLLATE NOCASE, ime COLLATE NOCASE"
             )
         ]
+
+    def uloge_tima(self):
+        """{ključ: naziv} ponuđenih uloga i onih koje je korisnica sama upisala (dok ih netko ima)."""
+        sql = "SELECT DISTINCT uloga FROM clan_strucnog_tima ORDER BY uloga COLLATE NOCASE"
+        vlastite = [r["uloga"] for r in self.conn.execute(sql) if r["uloga"] not in ULOGE_TIMA]
+        return {**ULOGE_TIMA, **{u: u for u in vlastite}}
 
     def save_clan_tima(self, ime, prezime, uloga, cid=None):
         with self.conn:

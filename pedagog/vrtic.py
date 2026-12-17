@@ -7,6 +7,7 @@ from tkinter import messagebox, ttk
 from . import stil
 from .baza import SKRBNISTVO, SRODSTVO, ULOGE_OSOBLJA, ULOGE_TIMA, VRSTE_SKUPINE, pripremi_dijete
 from .config import BG, CARD, TEXT
+from .pomocne import fold
 from .uvoz_djece import UvozDjeceWindow
 
 
@@ -358,10 +359,15 @@ class VrticWindow(tk.Toplevel):
         self._combo(d, 10, "Srodstvo", v["s_srodstvo"], list(SRODSTVO.values()))
         self._field(d, 11, "Telefon", v["s_tel"])
         self._field(d, 12, "E-mail", v["s_mail"])
-        tk.Label(d, text="Napomene", bg=BG, fg=TEXT).grid(row=13, column=0, sticky="nw", padx=(0, 12), pady=(12, 5))
-        napomene = tk.Text(d, width=34, height=3, wrap="word", relief="flat", bg=CARD, fg=TEXT, font=("Segoe UI", 10))
+        # Napomene (i one uvezene iz Excela) imaju cijelu desnu stranu prozora i rastu s njim
+        tk.Label(d, text="Napomene", bg=BG, fg=TEXT, font=("Segoe UI", 10, "bold")).grid(
+            row=0, column=2, sticky="w", padx=(20, 0)
+        )
+        napomene, okvir = stil.tekst_polje(d, width=50, height=16)
         napomene.insert("1.0", cur.get("napomene") or "")
-        napomene.grid(row=13, column=1, sticky="ew", pady=(12, 5))
+        okvir.grid(row=1, column=2, rowspan=13, sticky="nsew", padx=(20, 0), pady=5)
+        d.columnconfigure(2, weight=3)
+        d.rowconfigure(13, weight=1)
 
         def ok():
             try:
@@ -407,7 +413,7 @@ class VrticWindow(tk.Toplevel):
                 d.destroy()
 
         bf = tk.Frame(d, bg=BG)
-        bf.grid(row=14, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        bf.grid(row=14, column=0, columnspan=3, sticky="e", pady=(12, 0))
         self.app.btn(bf, "Spremi", ok, "#cde9dc")
         self.app.btn(bf, "Odustani", d.destroy, "#fcdce1")
         d.bind("<Control-Return>", lambda e: ok())
@@ -604,17 +610,25 @@ class VrticWindow(tk.Toplevel):
         cur = next((m for m in self.app.db.strucni_tim() if m["id"] == cid), {}) if cid else {}
         d = self._dialog("Član stručnog tima")
         ime, prezime = tk.StringVar(value=cur.get("ime", "")), tk.StringVar(value=cur.get("prezime", ""))
-        role = tk.StringVar(value=ULOGE_TIMA.get(cur.get("uloga", "mentorica")))
+        uloga = cur.get("uloga", "mentorica")
+        role = tk.StringVar(value=ULOGE_TIMA.get(uloga, uloga))
         first = self._field(d, 0, "Ime *", ime)
         self._field(d, 1, "Prezime *", prezime)
-        self._combo(d, 2, "Uloga", role, list(ULOGE_TIMA.values()))
+        uloge = self.app.db.uloge_tima()
+        # u polje se može i pisati: nova uloga se nakon spremanja nudi i za druge članove
+        self._combo(d, 2, "Uloga (odaberite ili upišite novu)", role, list(uloge.values())).configure(state="normal")
 
         def ok():
             a, b = ime.get().strip(), prezime.get().strip()
             if not a or not b:
                 return messagebox.showerror("Vrtić", "Upišite ime i prezime.", parent=d)
+            naziv = " ".join(role.get().split())
+            if not naziv:
+                return messagebox.showerror("Vrtić", "Odaberite ili upišite ulogu.", parent=d)
+            # "tajnik" ili "racunovodstvo" je ista uloga kao i ponuđena, a ne nova
+            odabrana = next((k for k, v in uloge.items() if fold(v) == fold(naziv)), naziv)
             try:
-                self.app.db.save_clan_tima(a, b, _key_of(ULOGE_TIMA, role.get(), "mentorica"), cid)
+                self.app.db.save_clan_tima(a, b, odabrana, cid)
             except sqlite3.Error as exc:
                 return messagebox.showerror("Vrtić", _db_error_text(exc), parent=d)
             if self._commit(d):
