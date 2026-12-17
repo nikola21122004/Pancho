@@ -23,7 +23,7 @@ Pri prvom pokretanju izrađuje se račun (korisničko ime + lozinka od najmanje 
 | Dio | Opis |
 |---|---|
 | Dnevnik | Unosi po danu, tjednu, mjesecu ili svi; tip (boja), osobe, status, bilješke; pretraga. Uz dijete se vrtić i skupina upisuju sami, a uz đaka se upisuju razred i odjeljenje |
-| Koš za smeće | Izbrisani unosi, stručni aktivi i planovi istraživačkog rada ostaju 30 dana, zatim se trajno uklanjaju |
+| Koš za smeće | Izbrisani unosi, stručni aktivi, ogledni eseji i planovi istraživačkog rada ostaju 30 dana, zatim se trajno uklanjaju |
 | Podsjetnici | Iskočni prozor u zadano vrijeme (aplikacija mora biti otvorena), odgoda 10 min |
 | Kontakti | Imenik s pretragom |
 | Vrtić | Objekti → skupine → djeca (primarni skrbnik, rješenje, napomene) i odgojitelji/asistenti; stručni tim (uloga se bira s popisa ili upiše nova) |
@@ -98,7 +98,7 @@ Klik na zadatak otvara njegovu fazu.
 |---|---|
 | Istraživački rad | Vrsta (istraživački ili praktični rad), tema i planovi s provedbama i vrednovanjima |
 | Stručni aktiv | Više aktiva, svaki s temom, datumom te poljima Planiranje, Provedba i Vrednovanje. Izbrisani aktiv ide u koš za smeće. |
-| Ogledni esej | Tema i tekst s brojem riječi. Sprema se sam svakih 30 sekundi. |
+| Ogledni esej | Više eseja, svaki s temom i tekstom: podebljano, kurziv, podcrtano, podnaslovi, veličina slova i broj riječi. Sprema se sam svakih 30 sekundi, a može se izvesti u PDF ili Word. Izbrisani esej ide u koš za smeće. |
 | Stručna literatura | Naslov, autor i godina, s pretragom. Klik na naslov stupca sortira popis. |
 
 **Istraživački rad.** Unosi su povezani: plan → provedba → vrednovanje.
@@ -187,6 +187,7 @@ pedagog/
   uvoz_djece.py         uvoz djece iz Excela (čitanje, pregled, spremanje)
   stil.py               zajednički izgled prozora (fontovi, polja, tablice, dijalozi)
   staziranje.py         plan i program stažiranja (prozor)
+  esej.py               polje s oblikovanjem teksta i izvoz eseja (PDF, Word)
   plan_staziranja.py    početne faze i zadaci
   kalendar.py           odabir datuma
   pregled.py            tablični pregled baze
@@ -200,6 +201,7 @@ testovi/
   test_prijava.py       provjera prijave
   test_tipkovnica.py    provjera upisa č, ć, đ
   test_nesifrirani_izvoz.py  provjera nešifriranog izvoza i vraćanja
+  test_esej.py          provjera oglednih eseja
   test_unos_i_tim.py    provjera vrtića i skupine u unosu te uloga stručnog tima
   popis_djece.xlsx      primjer popisa s izmišljenom djecom
 ```

@@ -6,13 +6,14 @@ import re
 import sys
 import tkinter as tk
 from datetime import date, datetime
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from . import stil
 from .baza import TRI_POLJA, VRSTE_RADA
 from .config import BG, CARD, TEXT, TRASH_DAYS
+from .esej import VELICINA, VELICINE, OblikovanoPolje, izgled, u_pdf, u_word
 from .kalendar import DatumPolje, Kalendar, hr_kratko
-from .pomocne import fold
+from .pomocne import fold, open_file
 
 NASLOV = "Plan i program stažiranja"
 AUTOSPREMANJE_MS = 30_000
@@ -785,50 +786,196 @@ class AktiviStranica(Stranica):
 # Ogledni esej
 # ----------------------------------------------------------------------
 class EsejStranica(Stranica):
+    OBLICI = (("b", "Podebljano"), ("i", "Kurziv"), ("u", "Podcrtano"), ("h", "Podnaslov"))
+
     def __init__(self, prozor):
         super().__init__(prozor)
-        d = self.db.esej()
+        self.eid, self.spremljeno = None, None
         stil.odjeljak(self, "Ogledni esej").pack(anchor="w")
-        vrh = tk.Frame(self, bg=BG)
+        self.tree, okvir = stil.tablica(
+            self, ("tema", "rijeci", "izmjena"), ("Tema", "Broj riječi", "Zadnja izmjena"), (550, 100, 150), 3
+        )
+        for c in ("rijeci", "izmjena"):
+            self.tree.column(c, stretch=False)
+        okvir.pack(fill="x", pady=(4, 0))
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self.na_odabir())
+        bar = tk.Frame(self, bg=BG)
+        bar.pack(anchor="w", pady=(6, 0))
+        self.app.btn(bar, "Dodaj esej", self.dodaj, "#cde9dc")
+        self.app.btn(bar, "Izbriši", self.obrisi, "#fcdce1")
+
+        self.obrazac = tk.Frame(self, bg=BG)
+        vrh = tk.Frame(self.obrazac, bg=BG)
         vrh.pack(fill="x", pady=4)
         vrh.columnconfigure(1, weight=1)
-        self.tema = tk.StringVar(self, value=d["tema"])
-        stil.polje(vrh, 0, "Tema", self.tema)
-        dno = tk.Frame(self, bg=BG)
+        self.tema = tk.StringVar(self)
+        self.tema_polje = stil.polje(vrh, 0, "Tema", self.tema)
+        alati = tk.Frame(self.obrazac, bg=BG)
+        alati.pack(fill="x", pady=(0, 4))
+        dno = tk.Frame(self.obrazac, bg=BG)
         dno.pack(side="bottom", fill="x", pady=(6, 0))
+        self.app.btn(dno, "Spremi", self.spremi_gumb, "#cde9dc")
+        self.app.btn(dno, "Spremi kao PDF", lambda: self.izvezi("pdf"), "#ffe6bb")
+        self.app.btn(dno, "Spremi kao Word", lambda: self.izvezi("docx"), "#c4dfe5")
         self.rijeci = natpis(dno, font=("Segoe UI", 10, "bold"))
-        self.rijeci.pack(side="left")
-        self.stanje = natpis(dno, "Zadnja izmjena: " + hr_vrijeme(d["izmjena"]), fg=stil.SVIJETLO)
+        self.rijeci.pack(side="left", padx=10)
+        self.stanje = natpis(dno, fg=stil.SVIJETLO)
         self.stanje.pack(side="right")
-        self.tekst, okvir = stil.tekst_polje(self, width=40, height=8, undo=True)
+        self.tekst, okvir = stil.tekst_polje(
+            self.obrazac, klasa=OblikovanoPolje, width=40, height=8, font=(stil.FONT_TEKST[0], VELICINA)
+        )
         okvir.pack(fill="both", expand=True)
-        self.tekst.insert("1.0", d["tekst"])
-        self.tekst.edit_reset()
+        self._gradi_alate(alati)
         self.tekst.bind("<<Modified>>", self._broji)
-        self._broji()
-        self.spremljeno = self.vrijednosti()
+        self.osvjezi()
+
+    def _gradi_alate(self, alati):
+        self.ukljuceno = {}
+        for slovo, naziv in self.OBLICI:
+            self.ukljuceno[slovo] = tk.BooleanVar(self)
+            tk.Checkbutton(
+                alati, text=naziv, variable=self.ukljuceno[slovo], command=lambda s=slovo: self._oblikuj(s),
+                bg=BG, fg=TEXT, activebackground=BG, selectcolor=CARD, takefocus=False,
+            ).pack(side="left", padx=(0, 10))  # fmt: skip
+        natpis(alati, "Veličina slova").pack(side="left", padx=(6, 6))
+        self.velicina = tk.StringVar(self)
+        izbor = ttk.Combobox(alati, textvariable=self.velicina, values=VELICINE, state="readonly", width=4)
+        izbor.pack(side="left")
+        izbor.bind("<<ComboboxSelected>>", self._na_velicinu)
+        self.app.btn(alati, "Ukloni oblikovanje", self._ocisti, side=None).pack(side="left", padx=(14, 0))
+        mod = "Command" if sys.platform == "darwin" else "Control"
+        for slovo in "biu":
+            for x in (slovo, slovo.upper()):  # i uz uključen Caps Lock
+                self.tekst.bind(f"<{mod}-{x}>", lambda e, s=slovo: self._oblikuj(s))
+        for dogadjaj in ("<<Stil>>", "<<Selection>>"):
+            self.tekst.bind(dogadjaj, self._stanje_alata)
+
+    def _stanje_alata(self, _e=None):
+        for slovo, var in self.ukljuceno.items():
+            var.set(self.tekst.ima(slovo))
+        self.velicina.set(izgled(self.tekst.stil)[3])
+
+    def _oblikuj(self, slovo):
+        self.tekst.prebaci(slovo)
+        self._stanje_alata()
+        self.tekst.focus_set()
+        return "break"
+
+    def _na_velicinu(self, _e):
+        self.tekst.velicina(int(self.velicina.get()))
+        self.tekst.focus_set()
+
+    def _ocisti(self):
+        self.tekst.ocisti()
+        self._stanje_alata()
+        self.tekst.focus_set()
 
     def _broji(self, _e=None):
         self.rijeci.config(text=f'Broj riječi: {broj_rijeci(self.tekst.get("1.0", "end-1c"))}')
         self.tekst.edit_modified(False)  # da se događaj javi i pri sljedećoj promjeni
 
-    def vrijednosti(self):
-        return self.tema.get().strip(), self.tekst.get("1.0", "end-1c")
+    # ------------------------------------------------------------------ popis
+    @staticmethod
+    def _redak(e):
+        return e["tema"] or "(bez teme)", broj_rijeci(e["tekst"]), hr_vrijeme(e["izmjena"])
 
-    def spremi(self):
-        v = self.vrijednosti()
-        if v != self.spremljeno:
-            self.db.save_esej(*v)
-            self.spremljeno = v
+    def osvjezi(self, odaberi=None):
+        """Ponovno puni popis. Otvoreni esej ostaje odabran (bez diranja teksta koji se upravo piše)."""
+        eseji = {e["id"]: e for e in self.db.eseji()}
+        self.tree.delete(*self.tree.get_children())
+        for i, e in eseji.items():
+            self.tree.insert("", "end", iid=str(i), values=self._redak(e))
+        cilj = next((i for i in (odaberi, self.eid, *eseji) if i in eseji), None)
+        if cilj is None:
+            self.eid = None
+            self.obrazac.pack_forget()
+            return
+        self.obrazac.pack(fill="both", expand=True)
+        self.tree.selection_set(str(cilj))
+        self.tree.see(str(cilj))
+        if cilj != self.eid:
+            e = eseji[cilj]
+            self.eid = cilj
+            self.tema.set(e["tema"])
+            self.tekst.postavi(e["tekst"], e["oblik"])
+            self._broji()
+            self.stanje.config(text="")
+            self.spremljeno = self.vrijednosti()
+
+    def na_odabir(self):
+        sel = self.tree.selection()
+        if sel and int(sel[0]) != self.eid:
+            novi = int(sel[0])
+            self.spremi()  # tekst prethodnog eseja se ne gubi
+            self.osvjezi(novi)
+
+    def vrijednosti(self):
+        return self.tema.get().strip(), *self.tekst.uzmi()
+
+    def dodaj(self):
+        self.spremi()
+        self.osvjezi(self.db.add_esej())
+        self.prozor.spremi_na_disk()
+        self.tema_polje.focus_set()
+
+    def obrisi(self):
+        if self.eid is None:
+            return messagebox.showinfo(NASLOV, "Odaberite esej.", parent=self.prozor)
+        if messagebox.askyesno(
+            "Izbriši esej",
+            f"Premjestiti esej „{self.tema.get().strip() or '(bez teme)'}“ u koš za smeće?\n"
+            f"Možete ga vratiti u roku od {TRASH_DAYS} dana.",
+            parent=self.prozor,
+        ):
+            self.spremi()
+            self.db.delete_esej(self.eid)
+            self.eid = None
+            self.osvjezi()
             self.prozor.spremi_na_disk()
-            self.stanje.config(text=self.prozor.stanje_spremanja())
+            self.app.refresh_trash_window()
+
+    # ------------------------------------------------------------------ spremanje i izvoz
+    def spremi(self):
+        if self.eid is None or (v := self.vrijednosti()) == self.spremljeno:
+            return
+        self.db.save_esej(self.eid, *v)
+        self.spremljeno = v
+        self.tree.item(str(self.eid), values=self._redak(next(e for e in self.db.eseji() if e["id"] == self.eid)))
+        self.prozor.spremi_na_disk()
+        self.stanje.config(text=self.prozor.stanje_spremanja())
 
     autospremi = spremi
 
-    def spremi_gumb(self):  # Ctrl+S
+    def spremi_gumb(self):  # i Ctrl+S
+        if self.eid is not None:
+            self.spremi()
+            self.prozor.ponovi_neuspjelo()
+            self.stanje.config(text=self.prozor.stanje_spremanja())
+
+    def izvezi(self, vrsta):
         self.spremi()
-        self.prozor.ponovi_neuspjelo()
-        self.stanje.config(text=self.prozor.stanje_spremanja())
+        tema, tekst, oblik = self.vrijednosti()
+        if not tekst.strip():
+            return messagebox.showinfo(NASLOV, "Esej je prazan.", parent=self.prozor)
+        naziv = {"pdf": "PDF", "docx": "Word"}[vrsta]
+        putanja = filedialog.asksaveasfilename(
+            parent=self.prozor,
+            title=f"Spremi esej kao {naziv}",
+            defaultextension="." + vrsta,
+            filetypes=[(naziv, "*." + vrsta)],
+            initialfile=(re.sub(r"[^\w\-]+", "_", tema).strip("_")[:80] or "Ogledni_esej") + "." + vrsta,
+        )
+        if not putanja:
+            return
+        try:
+            (u_pdf if vrsta == "pdf" else u_word)(putanja, tema, tekst, oblik)
+        except ImportError:
+            return messagebox.showerror(
+                "Nedostaje paket", "Jednom pokrenite u terminalu:\n\npip install reportlab", parent=self.prozor
+            )
+        except Exception as exc:  # npr. datoteka je otvorena u Wordu
+            return messagebox.showerror(NASLOV, f"Spremanje nije uspjelo.\n\n{exc}", parent=self.prozor)
+        open_file(putanja)
 
 
 # ----------------------------------------------------------------------

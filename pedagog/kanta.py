@@ -9,6 +9,7 @@ from .pomocne import fmt_date
 # Poruke nakon vraćanja stavki plana stažiranja
 VRACENO = {
     "aktiv": "Stručni aktiv je ponovno u planu stažiranja.",
+    "esej": "Ogledni esej je ponovno u planu stažiranja.",
     "plan": "Plan istraživačkog rada je vraćen, zajedno s provedbama i vrednovanjima.",
 }
 
@@ -57,7 +58,7 @@ class TrashWindow(tk.Toplevel):
                 values=(t.get("deleted", ""), e["date"], e["time"], e["title"], e.get("person", "")),
             )
 
-    # Označena stavka u košu: (vrsta, redni broj) ili None. Vrsta je "unos", "aktiv" ili "plan".
+    # Označena stavka u košu: (vrsta, redni broj) ili None. Vrsta je "unos" ili ključ iz KOS_STAZIRANJA.
     def selected(self):
         sel = self.tree.selection()
         if not sel:

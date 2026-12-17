@@ -104,3 +104,15 @@ Svih 17 modula pročitano je red po red. Ispod je svaka promjena: gdje, što je 
 - Uredi dijete: polje Napomene je veliko, s klizačem, na desnoj strani prozora (prije tri retka na dnu).
 - `baza.py` – postojeća baza se pri otvaranju sama prilagođava; članovi tima i unosi ostaju isti.
 - Testovi: `testovi/test_unos_i_tim.py`.
+
+## Ogledni esej (17. 12. 2026.)
+
+- Može biti više eseja (Dodaj esej, Izbriši). Izbrisani ide u koš za smeće. Postojeći esej ostaje na popisu.
+- `esej.py` (novo) – podebljano, kurziv, podcrtano, podnaslov i veličina slova (i `Ctrl/Cmd+B`, `I`, `U`). Poništavanje (`Ctrl/Cmd+Z`) vraća i oblikovanje.
+- Gumb Spremi te izvoz u PDF i Word. Za Word nije potreban dodatni paket.
+- `baza.py` – stara tablica dopuštala je samo jedan esej; pri otvaranju se sama prilagođava.
+- Testovi: `testovi/test_esej.py`.
+
+## Treptajuća linija pri pisanju (17. 12. 2026.)
+
+- `stil.py` – uz tamni izgled na Macu linija koja pokazuje gdje se piše bila je bijela na bijelom polju. Sada je u svim poljima crna i šira, a polja su svijetla bez obzira na postavke sustava.

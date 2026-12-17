@@ -105,6 +105,48 @@ def report_text(title, header, items, footer):
     return "\n".join(out)
 
 
+# Font: traži font koji ima slova č, ć, š, ž, đ (prvo Arial, pa slični fontovi na Windowsu/Macu).
+# Standardni PDF font (Helvetica) nema Č, Ć i Đ – pokvarila bi se u "kvadratiće" – pa se ne koristi.
+# Ako nijedan font nije nađen, javlja se jasna greška umjesto pogrešnog PDF-a.
+def registriraj_fontove():
+    """Registrira obični, podebljani i kurzivni font za PDF; vraća nazive (obični, podebljani)."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    win = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+    mac = "/System/Library/Fonts/Supplemental"
+    lin = "/usr/share/fonts/truetype"
+    # (mapa, obični, podebljani, kurziv, podebljani kurziv)
+    candidates = [
+        (win, "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"),
+        (win, "segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf"),
+        (win, "calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"),
+        (win, "tahoma.ttf", "tahomabd.ttf", "", ""),
+        (win, "verdana.ttf", "verdanab.ttf", "verdanai.ttf", "verdanaz.ttf"),
+        (mac, "Arial.ttf", "Arial Bold.ttf", "Arial Italic.ttf", "Arial Bold Italic.ttf"),
+        (lin + "/dejavu", "DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf", "DejaVuSans-BoldOblique.ttf"),
+        (lin + "/liberation", *(f"LiberationSans-{x}.ttf" for x in ("Regular", "Bold", "Italic", "BoldItalic"))),
+    ]
+    font, bold = "RptFont", "RptFontBold"
+    for mapa, reg, bld, kurziv, oboje in candidates:
+        try:
+            pdfmetrics.registerFont(TTFont(font, os.path.join(mapa, reg)))
+            pdfmetrics.registerFont(TTFont(bold, os.path.join(mapa, bld)))
+        except Exception:
+            continue
+        italic, bold_italic = "RptFontItalic", "RptFontBoldItalic"
+        try:
+            pdfmetrics.registerFont(TTFont(italic, os.path.join(mapa, kurziv)))
+            pdfmetrics.registerFont(TTFont(bold_italic, os.path.join(mapa, oboje)))
+        except Exception:
+            italic, bold_italic = font, bold  # bez kurziva, ali tekst je cijeli
+        pdfmetrics.registerFontFamily(font, normal=font, bold=bold, italic=italic, boldItalic=bold_italic)
+        return font, bold
+    raise RuntimeError(
+        "Na ovom računalu nije pronađen font sa slovima Č, Ć, Ž, Š, Đ (Arial se obično instalira uz Windows)."
+    )
+
+
 # Pravi PDF izvješće: samo crni tekst na bijeloj pozadini. Potrebno: pip install reportlab
 def build_pdf(path, title, header, items, footer):
     """Plain black-on-white text report. Needs: pip install reportlab"""
@@ -114,39 +156,9 @@ def build_pdf(path, title, header, items, footer):
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-    # Font: traži font koji ima slova č, ć, š, ž, đ (prvo Arial, pa slični fontovi na Windowsu/Macu).
-    # Standardni PDF font (Helvetica) nema Č, Ć i Đ – pokvarila bi se u "kvadratiće" – pa se ne koristi.
-    # Ako nijedan font nije nađen, javlja se jasna greška umjesto pogrešnog PDF-a.
-    win = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
-    mac = "/System/Library/Fonts/Supplemental"
-    lin = "/usr/share/fonts/truetype"
-    candidates = [
-        (os.path.join(win, "arial.ttf"), os.path.join(win, "arialbd.ttf")),
-        (os.path.join(win, "segoeui.ttf"), os.path.join(win, "segoeuib.ttf")),
-        (os.path.join(win, "calibri.ttf"), os.path.join(win, "calibrib.ttf")),
-        (os.path.join(win, "tahoma.ttf"), os.path.join(win, "tahomabd.ttf")),
-        (os.path.join(win, "verdana.ttf"), os.path.join(win, "verdanab.ttf")),
-        (os.path.join(mac, "Arial.ttf"), os.path.join(mac, "Arial Bold.ttf")),
-        (lin + "/dejavu/DejaVuSans.ttf", lin + "/dejavu/DejaVuSans-Bold.ttf"),
-        (lin + "/liberation/LiberationSans-Regular.ttf", lin + "/liberation/LiberationSans-Bold.ttf"),
-    ]
-    font = bold = None
-    for reg, bld in candidates:
-        try:
-            pdfmetrics.registerFont(TTFont("RptFont", reg))
-            pdfmetrics.registerFont(TTFont("RptFontBold", bld))
-            font, bold = "RptFont", "RptFontBold"
-            break
-        except Exception:
-            continue
-    if font is None:
-        raise RuntimeError(
-            "Na ovom računalu nije pronađen font sa slovima Č, Ć, Ž, Š, Đ " "(Arial se obično instalira uz Windows)."
-        )
+    font, bold = registriraj_fontove()
 
     # Stilovi teksta – sve je crno, bez boja.
     k = colors.black

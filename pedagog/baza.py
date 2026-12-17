@@ -2,6 +2,7 @@
 kao i prije), pa su podaci u pravim relacijskim tablicama, a datoteka nije čitljiva bez lozinke.
 Zahtijeva Python 3.11+ (sqlite3 serialize / deserialize)."""
 
+import json
 import os
 import sqlite3
 from collections import Counter
@@ -164,7 +165,7 @@ CREATE TABLE IF NOT EXISTS zadatak (
 );
 CREATE INDEX IF NOT EXISTS ix_zadatak_faza ON zadatak(faza_id);
 
--- istraživački rad i esej postoje samo jednom (uvijek red s id = 1)
+-- istraživački rad postoji samo jednom (uvijek red s id = 1)
 CREATE TABLE IF NOT EXISTS istrazivacki_rad (
     id     INTEGER PRIMARY KEY CHECK (id = 1),
     vrsta  TEXT NOT NULL DEFAULT 'istrazivacki' CHECK (vrsta IN ('istrazivacki','prakticni')),
@@ -210,10 +211,12 @@ CREATE TABLE IF NOT EXISTS strucni_aktiv (
 );
 
 CREATE TABLE IF NOT EXISTS esej (
-    id       INTEGER PRIMARY KEY CHECK (id = 1),
-    tema     TEXT NOT NULL DEFAULT '',
-    tekst    TEXT NOT NULL DEFAULT '',
-    izmjena  TEXT
+    id          INTEGER PRIMARY KEY,
+    tema        TEXT NOT NULL DEFAULT '',
+    tekst       TEXT NOT NULL DEFAULT '',
+    izmjena     TEXT,
+    oblik       TEXT NOT NULL DEFAULT '[]',    -- oblikovanje teksta kao JSON, vidi esej.py
+    obrisano_u  TEXT                           -- NULL = aktivan, inače je u košu
 );
 
 CREATE TABLE IF NOT EXISTS literatura (
@@ -287,8 +290,12 @@ TRI_POLJA = ("planiranje", "provedba", "vrednovanje")  # velika polja stručnog 
 # Stavke plana stažiranja koje idu u koš: vrsta -> (tablica, stupac s nazivom, opis u košu)
 KOS_STAZIRANJA = {
     "aktiv": ("strucni_aktiv", "tema", "Stručni aktiv"),
+    "esej": ("esej", "tema", "Ogledni esej"),
     "plan": ("plan", "naslov", "Plan istraživačkog rada"),
 }
+# Tablice čije je staro ograničenje (CHECK) prestrogo: tablica -> dio po kojem se prepoznaje.
+# Stručni tim je dopuštao samo tri uloge, a esej samo jedan redak.
+ZASTARJELE = {"clan_strucnog_tima": "'mentorica'", "esej": "CHECK (id = 1)"}
 
 DA_NE = "da_ne"  # oznaka za stupac 0/1 koja se prikazuje kao Da / –
 
@@ -501,9 +508,9 @@ class Store:
         except sqlite3.Error as exc:
             raise RuntimeError("Dnevnik je oštećen: " + str(exc))
         store = cls(conn)
-        store._oslobodi_uloge_tima()
+        store._skloni_zastarjele()
         store.conn.executescript(SCHEMA)  # dodaje samo ono što fali (npr. tablice iz novijih verzija)
-        store._vrati_clanove_tima()
+        store._prepisi_zastarjele()
         store._dodaj_stupce()
         store._seed_dak()
         store._prebaci_istrazivacki_rad()
@@ -624,20 +631,23 @@ class Store:
     def _seed_dak(self):
         self.conn.execute("INSERT OR IGNORE INTO status(naziv, trazi_razred, skolski) VALUES (?,1,1)", (STATUS_DAK,))
 
-    def _oslobodi_uloge_tima(self):
-        """Starija baza dopušta samo tri uloge u stručnom timu (CHECK), a SQLite ograničenje ne može ukloniti.
-        Zato se stara tablica sklanja, SCHEMA izrađuje novu, a _vrati_clanove_tima prepisuje članove."""
-        r = self.conn.execute("SELECT sql FROM sqlite_master WHERE name='clan_strucnog_tima'").fetchone()
-        if r and "'mentorica'" in r["sql"]:
-            self.conn.execute("ALTER TABLE clan_strucnog_tima RENAME TO clan_strucnog_tima_staro")
+    def _skloni_zastarjele(self):
+        """SQLite ne može ukloniti CHECK iz postojeće tablice. Zato se stara tablica sklanja, SCHEMA izrađuje
+        novu, a _prepisi_zastarjele u nju prepisuje podatke."""
+        for t, znak in ZASTARJELE.items():
+            r = self.conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (t,)).fetchone()
+            if r and znak in r["sql"]:
+                self.conn.execute(f"ALTER TABLE {t} RENAME TO {t}_staro")
 
-    def _vrati_clanove_tima(self):
-        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='clan_strucnog_tima_staro'").fetchone():
-            self.conn.execute(
-                "INSERT INTO clan_strucnog_tima(id,ime,prezime,uloga,aktivan) "
-                "SELECT id,ime,prezime,uloga,aktivan FROM clan_strucnog_tima_staro"
-            )
-            self.conn.execute("DROP TABLE clan_strucnog_tima_staro")
+    def _prepisi_zastarjele(self):
+        for t in ZASTARJELE:
+            stupci = ",".join(r["name"] for r in self.conn.execute(f"PRAGMA table_info({t}_staro)"))
+            if not stupci:
+                continue
+            self.conn.execute(f"INSERT INTO {t}({stupci}) SELECT {stupci} FROM {t}_staro")
+            self.conn.execute(f"DROP TABLE {t}_staro")
+            if t == "esej":  # prije je jedan, možda prazan, esej uvijek postojao
+                self.conn.execute("DELETE FROM esej WHERE tema='' AND tekst=''")
 
     def _prebaci_istrazivacki_rad(self):
         """Prva verzija je imala po jedno polje Planiranje, Provedba i Vrednovanje. Upisani tekst postaje prvi
@@ -674,7 +684,6 @@ class Store:
         """Upisuje početni plan stažiranja samo ako faza još nema. Ne uspoređuje se zadatak po zadatak:
         zadatak koji je korisnica izmijenila ili obrisala ne smije se vratiti pri sljedećem pokretanju."""
         self.conn.execute("INSERT OR IGNORE INTO istrazivacki_rad(id) VALUES (1)")
-        self.conn.execute("INSERT OR IGNORE INTO esej(id) VALUES (1)")
         if self.conn.execute("SELECT 1 FROM faza").fetchone():
             return
         for n, (oznaka, naziv, od, do, grupe) in enumerate(PLAN_STAZIRANJA, start=1):
@@ -1296,12 +1305,24 @@ class Store:
                 f"DELETE FROM {KOS_STAZIRANJA[vrsta][0]} WHERE id=? AND obrisano_u IS NOT NULL", (rid,)
             )
 
-    def esej(self):
-        return dict(self.conn.execute("SELECT * FROM esej WHERE id=1").fetchone())
+    def eseji(self):
+        rows = self.conn.execute("SELECT * FROM esej WHERE obrisano_u IS NULL ORDER BY id")
+        return [dict(r, oblik=json.loads(r["oblik"])) for r in rows]
 
-    def save_esej(self, tema, tekst):
+    def add_esej(self):
         with self.conn:
-            self.conn.execute("UPDATE esej SET tema=?, tekst=?, izmjena=? WHERE id=1", (tema, tekst, _now()))
+            return self.conn.execute("INSERT INTO esej DEFAULT VALUES").lastrowid
+
+    def save_esej(self, eid, tema, tekst, oblik=()):
+        with self.conn:
+            self.conn.execute(
+                "UPDATE esej SET tema=?, tekst=?, oblik=?, izmjena=? WHERE id=?",
+                (tema, tekst, json.dumps(oblik), _now(), eid),
+            )
+
+    def delete_esej(self, eid):
+        with self.conn:
+            self.conn.execute("UPDATE esej SET obrisano_u=? WHERE id=?", (_now(), eid))
 
     def literatura(self):
         return [dict(r) for r in self.conn.execute("SELECT * FROM literatura ORDER BY id")]

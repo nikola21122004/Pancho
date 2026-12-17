@@ -14,7 +14,7 @@ for _v in ("HOME", "APPDATA", "XDG_DATA_HOME"):
     os.environ[_v] = _mapa.name
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from pedagog import unos, vrtic  # noqa: E402
+from pedagog import stil, unos, vrtic  # noqa: E402
 from pedagog.baza import ULOGE_TIMA, Store  # noqa: E402
 from pedagog.izvjestaji import entry_meta, status_text  # noqa: E402
 from pedagog.unos import UnosMixin, vrtic_i_skupina  # noqa: E402
@@ -198,6 +198,18 @@ class ProzorTest(unittest.TestCase):
         next(x for x in svi(w) if x.winfo_class() == "Radiobutton" and "razred" in x.cget("text")).invoke()
         self.klik(w, "Dodaj status")
         self.assertEqual(self.db.skolski_statusi(), {"Đak", "Srednjoškolac"})
+
+    def test_linija_za_pisanje_se_vidi(self):
+        """I kad sustav ima tamni izgled, kursor i slova moraju se razlikovati od pozadine polja."""
+        stil.polja_za_unos(self.app)
+        w, _p = self.otvori()
+        polja = [x for x in svi(w) if type(x) in (tk.Entry, tk.Text)]
+        self.assertGreater(len(polja), 6)
+        for x in polja:
+            pozadina = sum(x.winfo_rgb(x.cget("background")))
+            for boja in ("insertbackground", "foreground"):
+                self.assertGreater(pozadina - sum(x.winfo_rgb(x.cget(boja))), 65535)
+            self.assertEqual(int(x.cget("insertwidth")), 2)
 
     def test_napomene_djeteta(self):
         tekst = "Prvi red čćžšđ\n" * 30

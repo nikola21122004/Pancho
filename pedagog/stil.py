@@ -11,7 +11,22 @@ FONT_NASLOV = ("Segoe UI", 18, "bold")  # naslov prozora
 FONT_ODJELJAK = ("Segoe UI", 11, "bold")  # naslov dijela prozora
 FONT_TEKST = ("Segoe UI", 11)  # velika polja za pisanje i čitanje
 SVIJETLO = "#806b79"  # pomoćni tekst
+KURSOR = "#000000"  # treptajuća linija u poljima za pisanje
 GOTOVO = "#b8a3af"  # gotove stavke u tablicama
+
+
+def polja_za_unos(root):
+    """Boje polja i treptajuće linije (kursora). Bez toga ih određuje sustav: uz tamni izgled na Macu linija je
+    bijela, pa se na bijelom polju ne vidi. Poziva se prije prvog prozora, jer vrijedi samo za nova polja."""
+    for vrsta in ("Entry", "Text"):
+        for opcija, vrijednost in (
+            ("background", CARD), ("foreground", TEXT), ("insertBackground", KURSOR), ("insertWidth", 2)
+        ):  # fmt: skip
+            root.option_add(f"*{vrsta}.{opcija}", vrijednost)
+    root.option_add("*Entry.readonlyBackground", CARD)
+    root.option_add("*Entry.disabledBackground", BG)
+    for vrsta in ("TEntry", "TCombobox"):
+        ttk.Style(root).configure(vrsta, insertcolor=KURSOR, insertwidth=2)
 
 
 def naslov_prozora(parent, tekst):
@@ -65,12 +80,12 @@ def izbornik(d, row, label, var, values):
     return c
 
 
-def tekst_polje(parent, **kw):
+def tekst_polje(parent, klasa=tk.Text, **kw):
     """Veliko polje za tekst s klizačem; vraća (polje, okvir koji treba postaviti)."""
     frame = tk.Frame(parent, bg=BG)
     sb = tk.Scrollbar(frame)
     sb.pack(side="right", fill="y")
-    t = tk.Text(
+    t = klasa(
         frame,
         **{"wrap": "word", "relief": "flat", "bg": CARD, "fg": TEXT, "font": FONT_TEKST, "padx": 8, "pady": 6, **kw},
         yscrollcommand=sb.set,

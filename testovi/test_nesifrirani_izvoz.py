@@ -47,6 +47,7 @@ def napuni(db):
     pid = db.save_plan("Plan", "tekst")
     db.save_vrednovanje(db.save_provedba(pid, "provedba", "2026-10-07"), "vrednovanje")
     db.add_aktiv()
+    db.save_esej(db.add_esej(), "Igra", "čćžšđ", [[0, 2, "b"]])
     c = db.conn
     c.execute("INSERT INTO dijete(id,ime,prezime,skupina_id,ima_rjesenje) VALUES (7,'Đurđa','Čačić',?,1)", (skupina,))
     c.execute("INSERT INTO skrbnik(id,ime,prezime) VALUES (3,'Ana','Čačić')")

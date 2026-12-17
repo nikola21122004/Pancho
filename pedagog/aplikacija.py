@@ -6,6 +6,7 @@ import tkinter as tk
 from datetime import date, datetime, timedelta
 from tkinter import filedialog, messagebox, ttk
 
+from . import stil
 from .config import BG, CARD, EXTRA_SHORTCUTS, SEL, SHORTCUTS, TEXT, read_app_settings
 from .izvjestaji import PersonReportWindow, build_pdf, day_report_data, status_text
 from .kanta import TrashWindow
@@ -49,6 +50,7 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
         self.geometry("1240x640")
         self.configure(bg=BG)
         self.withdraw()
+        stil.polja_za_unos(self)
         ispravi_unos(self)  # prije prijave, jer i lozinka može imati č, ć, đ
         self.locked = False
         self.db = None
@@ -99,6 +101,7 @@ class App(SesijaMixin, PodaciMixin, UnosMixin, PodsjetniciMixin, tk.Tk):
     def style_setup(self):
         s = ttk.Style(self)
         s.theme_use("clam")
+        stil.polja_za_unos(self)  # boje ttk polja vrijede samo za temu koja je uključena
         s.configure(
             "Treeview",
             background=CARD,
